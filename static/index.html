@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UniStream Studio V2.1</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+
+<body>
+    <div id="app">
+        <div class="workspace">
+            <header class="header">
+                <div class="brand">
+                    <div class="brand-icon">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="white">
+                            <path d="M13 2L3 14h9l-1 8L21 10h-9l1-8z" />
+                        </svg>
+                    </div>
+                    <span>UniStream <span style="font-weight: 300; opacity: 0.7;">Studio</span></span>
+                </div>
+
+                <div style="display: flex; gap: 16px;">
+                    <div class="status-badge">
+                        <div id="statusDot" class="status-dot"></div>
+                        <span id="statusText">Wait...</span>
+                    </div>
+                    <div class="status-badge">
+                        <span style="opacity: 0.6;">Presenter:</span>
+                        <span id="statPresenter" class="stat-val">None</span>
+                    </div>
+                    <div class="status-badge" id="roleBadge">
+                        <span style="opacity: 0.6;">Role:</span>
+                        <span id="statRole" class="stat-val">--</span>
+                    </div>
+                </div>
+            </header>
+
+            <main class="video-wrapper">
+                <video id="video" playsinline autoplay></video>
+                <div id="rcOverlay" class="rc-overlay"></div>
+                <div id="remoteCursor" class="remote-cursor"></div>
+
+                <div id="tapToPlayOverlay" class="tap-to-play hidden">
+                    <button id="tapToPlayBtn" class="btn active" type="button">Tap to start video</button>
+                </div>
+
+                <div id="loadingOverlay" class="loading-overlay">
+                    <div class="spinner"></div>
+                    <p style="color: var(--text-dim);">Waiting for stream...</p>
+                </div>
+            </main>
+
+            <div class="toolbar">
+
+                <button class="btn active" id="btnShareScreen" title="Start Streaming">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                        <line x1="8" y1="21" x2="16" y2="21"></line>
+                        <line x1="12" y1="17" x2="12" y2="21"></line>
+                    </svg>
+                    Share Screen
+                </button>
+
+                <div class="btn"
+                    style="padding: 0 8px; border-radius: 12px; height: 42px; display: flex; align-items: center; background: rgba(0,0,0,0.3);">
+                    <select id="resSelector"
+                        style="background: transparent; border: none; color: white; font-family: inherit; font-size: 0.8rem; outline: none; cursor: pointer; padding: 0 8px;">
+                        <option value="native">Native (Full)</option>
+                        <option value="4k">4K (High)</option>
+                        <option value="2k">2K (Standard)</option>
+                        <option value="1080p" selected>1080p (Fast)</option>
+                        <option value="720p">720p (Eco)</option>
+                        <option value="480p">480p (Lowest)</option>
+                    </select>
+                </div>
+
+                <button class="btn" id="btnFullscreen" title="Toggle Fullscreen">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3">
+                        </path>
+                    </svg>
+                    Fullscreen
+                </button>
+
+                <div style="width: 1px; height: 24px; background: var(--glass-border); margin: 0 8px;"></div>
+
+                <button class="btn" id="btnSidebar" title="Toggle Chat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <footer class="stats-bar">
+                <span>Resolution: <span id="statRes" class="stat-val">--</span></span>
+                <span>FPS: <span id="statFps" class="stat-val">--</span></span>
+                <span>Bandwidth: <span id="statBw" class="stat-val">--</span></span>
+            </footer>
+        </div>
+
+        <aside id="sidebar" class="sidebar">
+            <div class="sidebar-tabs">
+                <div class="tab active" data-target="chatPanel">Chat</div>
+                <div class="tab" data-target="partPanel">Participants (<span id="partCount">0</span>)</div>
+            </div>
+
+            <div class="sidebar-content">
+                <div id="chatPanel" class="panel active">
+                    <div id="chatMessages" class="chat-messages"></div>
+                    <div class="chat-input">
+                        <input type="text" id="chatInput" placeholder="Message...">
+                        <button id="btnSend" class="btn active" style="padding: 10px;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="22" y1="2" x2="11" y2="13"></line>
+                                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="partPanel" class="panel">
+                    <div id="participantList" class="participant-list"></div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Modals -->
+    <div id="dialogOverlay"
+        style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; align-items: center; justify-content: center;">
+        <div
+            style="background: var(--bg-solid); padding: 24px; border-radius: 16px; border: 1px solid var(--glass-border); width: 400px; max-width: 90%; text-align: center;">
+            <h3 id="dialogTitle" style="margin-bottom: 12px;">Request</h3>
+            <p id="dialogDesc" style="color: var(--text-dim); margin-bottom: 24px;"></p>
+            <div id="dialogActions" style="display: flex; gap: 12px; justify-content: center; flex-direction: column;">
+            </div>
+        </div>
+    </div>
+
+    <!-- Debug Log -->
+    <div id="logOverlay"></div>
+
+    <script src="/static/js/signaling.js"></script>
+    <script src="/static/js/webrtc.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+
+</html>

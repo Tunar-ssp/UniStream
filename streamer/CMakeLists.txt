@@ -1,0 +1,92 @@
+cmake_minimum_required(VERSION 3.16)
+project(unistream_streamer LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# ── Find dependencies ─────────────────────────────────────────────
+if(WIN32)
+    # Windows: avoid pkg-config
+    find_package(LibDataChannel REQUIRED)
+
+    find_path(X264_INCLUDE_DIR x264.h)
+    find_library(X264_LIBRARY NAMES x264 libx264)
+    if(NOT X264_INCLUDE_DIR OR NOT X264_LIBRARY)
+        message(FATAL_ERROR "x264 not found on Windows. Provide x264 include/lib paths.")
+    endif()
+else()
+    find_package(PkgConfig REQUIRED)
+
+    # libdatachannel
+    find_package(LibDataChannel QUIET)
+    if(NOT LibDataChannel_FOUND)
+        pkg_check_modules(DATACHANNEL REQUIRED libdatachannel)
+    endif()
+
+    # x264
+    pkg_check_modules(X264 REQUIRED x264)
+
+    # XCB and X11 extensions (screen capture, remote control, cursor)
+    pkg_check_modules(XCB REQUIRED xcb xcb-shm x11 xtst xfixes)
+endif()
+
+# pthreads
+find_package(Threads REQUIRED)
+
+# ── Sources ───────────────────────────────────────────────────────
+add_executable(unistream
+    src/main.cpp
+    src/screen_capture.cpp
+    src/encoder.cpp
+    src/streamer.cpp
+    src/input_controller.cpp
+)
+
+target_include_directories(unistream PRIVATE
+    src
+)
+
+if(WIN32)
+    target_include_directories(unistream PRIVATE ${X264_INCLUDE_DIR})
+else()
+    target_include_directories(unistream PRIVATE
+        ${DATACHANNEL_INCLUDE_DIRS}
+        ${X264_INCLUDE_DIRS}
+        ${XCB_INCLUDE_DIRS}
+    )
+endif()
+
+if(NOT WIN32)
+    target_link_directories(unistream PRIVATE
+        ${DATACHANNEL_LIBRARY_DIRS}
+        ${X264_LIBRARY_DIRS}
+        ${XCB_LIBRARY_DIRS}
+    )
+endif()
+
+target_link_libraries(unistream PRIVATE
+    Threads::Threads
+)
+
+if(WIN32)
+    target_link_libraries(unistream PRIVATE
+        ${X264_LIBRARY}
+        LibDataChannel::LibDataChannel
+        d3d11
+        dxgi
+    )
+else()
+    target_link_libraries(unistream PRIVATE
+        ${DATACHANNEL_LIBRARIES}
+        ${X264_LIBRARIES}
+        ${XCB_LIBRARIES}
+    )
+endif()
+
+# If libdatachannel was found via cmake config
+if(LibDataChannel_FOUND AND NOT WIN32)
+    target_link_libraries(unistream PRIVATE LibDataChannel::LibDataChannel)
+endif()
+
+target_compile_options(unistream PRIVATE -Wall -Wextra -O2)
