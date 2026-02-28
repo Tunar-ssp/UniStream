@@ -89,7 +89,14 @@ bool ScreenCapture::init() {
     height_ = (int)mode.Height;
     stride_ = width_ * 4;
 
-    printf("[capture] Screen: %dx%d\n", width_, height_);
+    refresh_rate_hz_ = 0;
+    if (mode.RefreshRate.Denominator != 0) {
+        const double hz = (double)mode.RefreshRate.Numerator / (double)mode.RefreshRate.Denominator;
+        if (hz > 1.0 && hz < 1000.0) refresh_rate_hz_ = (int)(hz + 0.5);
+    }
+
+    if (refresh_rate_hz_ > 0) printf("[capture] Screen: %dx%d @ %d Hz\n", width_, height_, refresh_rate_hz_);
+    else printf("[capture] Screen: %dx%d\n", width_, height_);
 
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = mode.Width;

@@ -1,0 +1,9 @@
+{
+  "name": "unistream-streamer",
+  "version": "2.0.0",
+  "description": "UniStream screen-sharing streamer — native C++ component",
+  "dependencies": [
+    "libdatachannel",
+    "x264"
+  ]
+}

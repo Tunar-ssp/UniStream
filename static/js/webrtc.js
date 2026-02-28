@@ -1,5 +1,9 @@
 "use strict";
 
+/**
+ * UniStream — WebRTC Manager
+ * Handles peer connections, screen sharing, data channels.
+ */
 class WebRTCManager {
     constructor(signaling, myId) {
         this.signaling = signaling;
@@ -12,14 +16,10 @@ class WebRTCManager {
         this.onStream = null;
         this.onData = null;
         this.onShareStopped = null;
+        this.onConnectionStateChange = null;
 
-        const defaultIceServers = [
-            { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-        ];
         this.rtcConfig = {
-            iceServers: (window.UNISTREAM_ICE_SERVERS && Array.isArray(window.UNISTREAM_ICE_SERVERS))
-                ? window.UNISTREAM_ICE_SERVERS
-                : defaultIceServers,
+            iceServers: UniConfig.ICE_SERVERS,
         };
     }
 
@@ -40,20 +40,24 @@ class WebRTCManager {
         };
 
         this.pc.ondatachannel = (evt) => {
-            this.setupDataChannel(evt.channel);
+            this._setupDataChannel(evt.channel);
+        };
+
+        this.pc.onconnectionstatechange = () => {
+            if (this.onConnectionStateChange) this.onConnectionStateChange(this.pc.connectionState);
         };
 
         await this.pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: offerSdp }));
 
         while (this.inboundIceQueue.length > 0) {
             const cand = this.inboundIceQueue.shift();
-            console.log("[WebRTC] Adding queued incoming ICE candidate");
-            await this.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => console.error("[WebRTC] Error adding queued ICE:", e));
+            await this.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e =>
+                console.error("[WebRTC] Error adding queued ICE:", e)
+            );
         }
 
         const answer = await this.pc.createAnswer();
         await this.pc.setLocalDescription(answer);
-
         this.signaling.send({ type: "answer", target: sourceId, data: answer.sdp });
     }
 
@@ -68,8 +72,9 @@ class WebRTCManager {
             const q = this.outboundIceQueues.get(sourceId) || [];
             while (q.length > 0) {
                 const cand = q.shift();
-                console.log("[WebRTC] Adding queued outbound ICE candidate");
-                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e => console.error("[WebRTC] Error adding queued ICE:", e));
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(e =>
+                    console.error("[WebRTC] Error adding queued ICE:", e)
+                );
             }
         }
     }
@@ -80,23 +85,25 @@ class WebRTCManager {
         if (this.outboundPCs.has(sourceId)) {
             const pc = this.outboundPCs.get(sourceId);
             if (pc.remoteDescription) {
-                await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.error("[WebRTC] ICE error (Outbound):", e));
+                await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e =>
+                    console.error("[WebRTC] ICE error (Outbound):", e)
+                );
             } else {
                 if (!this.outboundIceQueues.has(sourceId)) this.outboundIceQueues.set(sourceId, []);
                 this.outboundIceQueues.get(sourceId).push(candidate);
-                console.log("[WebRTC] Queued incoming ICE candidate for outbound connection");
             }
         } else {
             if (this.pc && this.pc.remoteDescription) {
-                await this.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e => console.error("[WebRTC] ICE error (Inbound):", e));
+                await this.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(e =>
+                    console.error("[WebRTC] ICE error (Inbound):", e)
+                );
             } else {
                 this.inboundIceQueue.push(candidate);
-                console.log("[WebRTC] Queued incoming ICE candidate before remoteDescription");
             }
         }
     }
 
-    setupDataChannel(channel) {
+    _setupDataChannel(channel) {
         console.log(`[WebRTC] DataChannel opened: ${channel.label}`);
         channel.onmessage = (e) => {
             if (this.onData) this.onData(channel.label, e.data);
@@ -106,50 +113,24 @@ class WebRTCManager {
     async startScreenShare(mode, participants, targetFps = null, targetRes = null) {
         try {
             console.log(`[WebRTC] Starting screen share (Mode: ${mode})`);
-            const pickRes = (r) => {
-                switch (r) {
-                    case '4k': return { w: 3840, h: 2160 };
-                    case '2k': return { w: 2560, h: 1440 };
-                    case '1080p': return { w: 1920, h: 1080 };
-                    case '720p': return { w: 1280, h: 720 };
-                    case '480p': return { w: 854, h: 480 };
-                    default: return null;
-                }
-            };
-
-            const res = (targetRes && targetRes !== 'native') ? pickRes(targetRes) : null;
-            const video = res
-                ? { width: { ideal: res.w }, height: { ideal: res.h } }
-                : {};
-            if (targetFps && targetFps !== 'native') {
-                const fps = Number(targetFps);
-                if (Number.isFinite(fps) && fps > 0) {
-                    video.frameRate = { ideal: fps, max: fps };
-                }
-            }
-
-            const constraints = { video: Object.keys(video).length ? video : true, audio: false };
+            const constraints = { video: this._buildVideoConstraints(targetFps, targetRes), audio: false };
 
             const md = (navigator && navigator.mediaDevices) ? navigator.mediaDevices : null;
             const getDM = md && typeof md.getDisplayMedia === 'function' ? md.getDisplayMedia.bind(md) : null;
-            const legacyGetDM = (navigator && typeof navigator.getDisplayMedia === 'function') ? navigator.getDisplayMedia.bind(navigator) : null;
+            const legacyGetDM = (navigator && typeof navigator.getDisplayMedia === 'function')
+                ? navigator.getDisplayMedia.bind(navigator) : null;
 
             if (!getDM && !legacyGetDM) {
                 const isSecure = (window.isSecureContext === true) || (location.hostname === 'localhost') || (location.hostname === '127.0.0.1');
                 const hint = isSecure
                     ? 'Your browser does not support screen capture.'
-                    : 'Screen capture requires HTTPS (or localhost). Open the site via https:// or run locally.';
+                    : 'Screen capture requires HTTPS (or localhost).';
                 throw new Error(`Screen share not available. ${hint}`);
             }
 
-            if (getDM) {
-                this.localStream = await getDM(constraints);
-            } else {
-                // Very old browsers (rare). Keep for completeness.
-                this.localStream = await new Promise((resolve, reject) => {
-                    legacyGetDM(constraints, resolve, reject);
-                });
-            }
+            this.localStream = getDM ? await getDM(constraints) : await new Promise((resolve, reject) => {
+                legacyGetDM(constraints, resolve, reject);
+            });
 
             if (mode === 'show_all') {
                 this.signaling.send({ type: "make_presenter", peer_id: this.myId });
@@ -172,11 +153,53 @@ class WebRTCManager {
         }
     }
 
+    _buildVideoConstraints(targetFps = null, targetRes = null) {
+        const pickRes = (r) => {
+            switch (r) {
+                case '4k': return { w: 3840, h: 2160 };
+                case '2k': return { w: 2560, h: 1440 };
+                case '1080p': return { w: 1920, h: 1080 };
+                case '720p': return { w: 1280, h: 720 };
+                case '480p': return { w: 854, h: 480 };
+                default: return null;
+            }
+        };
+
+        const res = (targetRes && targetRes !== 'native') ? pickRes(targetRes) : null;
+        const video = res
+            ? { width: { ideal: res.w }, height: { ideal: res.h } }
+            : {};
+
+        if (targetFps && targetFps !== 'native') {
+            const fps = Number(targetFps);
+            if (Number.isFinite(fps) && fps > 0) {
+                video.frameRate = { ideal: fps, max: fps };
+            }
+        }
+
+        return Object.keys(video).length ? video : true;
+    }
+
+    async updateLocalCapture(targetFps = null, targetRes = null) {
+        if (!this.localStream) return false;
+        const vt = this.localStream.getVideoTracks ? this.localStream.getVideoTracks()[0] : null;
+        if (!vt) return false;
+        if (typeof vt.applyConstraints !== 'function') return false;
+
+        const videoConstraints = this._buildVideoConstraints(targetFps, targetRes);
+        try {
+            await vt.applyConstraints(videoConstraints === true ? {} : videoConstraints);
+            return true;
+        } catch (e) {
+            console.warn('[WebRTC] applyConstraints failed:', e);
+            return false;
+        }
+    }
+
     async createSenderPC(targetId, stream) {
         console.log(`[WebRTC] Creating sender PC for ${targetId}`);
-        if (this.outboundPCs.has(targetId)) {
-            return;
-        }
+        if (this.outboundPCs.has(targetId)) return;
+
         const pc = new RTCPeerConnection(this.rtcConfig);
         this.outboundPCs.set(targetId, pc);
         this.outboundIceQueues.set(targetId, []);
@@ -203,11 +226,7 @@ class WebRTCManager {
         this.outboundPCs.forEach(pc => pc.close());
         this.outboundPCs.clear();
         this.outboundIceQueues.clear();
-        try {
-            if (this.onShareStopped) this.onShareStopped();
-        } catch (e) {
-            // ignore
-        }
+        try { if (this.onShareStopped) this.onShareStopped(); } catch (e) { /* ignore */ }
     }
 
     cleanupInbound() {

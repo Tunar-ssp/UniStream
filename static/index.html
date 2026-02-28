@@ -4,10 +4,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="UniStream Studio — Real-time screen sharing and collaboration with WebRTC.">
+    <meta name="theme-color" content="#0a0e1a">
     <title>UniStream Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 
@@ -17,27 +21,32 @@
             <header class="header">
                 <div class="brand">
                     <div class="brand-icon">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="white">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="white">
                             <path d="M13 2L3 14h9l-1 8L21 10h-9l1-8z" />
                         </svg>
                     </div>
-                    <span>UniStream <span style="font-weight: 300; opacity: 0.7;">Studio</span></span>
-                    <button class="btn" id="btnStopService" title="Stop Service" style="display:none; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.35);">
-                        Stop Service
+                    <span>UniStream <span class="brand-sub">Studio</span></span>
+                    <button class="btn btn-danger-subtle" id="btnStopService" title="Stop Service"
+                        style="display:none;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
+                            height="16">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                        </svg>
+                        Stop
                     </button>
                 </div>
 
-                <div style="display: flex; gap: 16px;">
+                <div class="header-stats">
                     <div class="status-badge">
                         <div id="statusDot" class="status-dot"></div>
                         <span id="statusText">Wait...</span>
                     </div>
                     <div class="status-badge">
-                        <span style="opacity: 0.6;">Presenter:</span>
+                        <span class="badge-label">Presenter</span>
                         <span id="statPresenter" class="stat-val">None</span>
                     </div>
                     <div class="status-badge" id="roleBadge">
-                        <span style="opacity: 0.6;">Role:</span>
+                        <span class="badge-label">Role</span>
                         <span id="statRole" class="stat-val">--</span>
                     </div>
                 </div>
@@ -49,17 +58,22 @@
                 <div id="remoteCursor" class="remote-cursor"></div>
 
                 <div id="tapToPlayOverlay" class="tap-to-play hidden">
-                    <button id="tapToPlayBtn" class="btn active" type="button">Tap to start video</button>
+                    <button id="tapToPlayBtn" class="btn active" type="button">
+                        <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24">
+                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                        </svg>
+                        Tap to start video
+                    </button>
                 </div>
 
                 <div id="loadingOverlay" class="loading-overlay">
                     <div class="spinner"></div>
-                    <p style="color: var(--text-dim);">Waiting for stream...</p>
+                    <p class="loading-text">Waiting for stream...</p>
+                    <p class="loading-hint">Make sure the streamer is running on the host machine.</p>
                 </div>
             </main>
 
             <div class="toolbar">
-
                 <button class="btn active" id="btnShareScreen" title="Start Streaming">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
@@ -101,7 +115,7 @@
                     Fullscreen
                 </button>
 
-                <div style="width: 1px; height: 24px; background: var(--glass-border); margin: 0 8px;"></div>
+                <div class="toolbar-divider"></div>
 
                 <button class="btn" id="btnSidebar" title="Toggle Chat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -119,16 +133,30 @@
 
         <aside id="sidebar" class="sidebar">
             <div class="sidebar-tabs">
-                <div class="tab active" data-target="chatPanel">Chat</div>
-                <div class="tab" data-target="partPanel">Participants (<span id="partCount">0</span>)</div>
+                <div class="tab active" data-target="chatPanel">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    Chat
+                </div>
+                <div class="tab" data-target="partPanel">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                    Participants (<span id="partCount">0</span>)
+                </div>
             </div>
 
             <div class="sidebar-content">
                 <div id="chatPanel" class="panel active">
                     <div id="chatMessages" class="chat-messages"></div>
                     <div class="chat-input">
-                        <input type="text" id="chatInput" placeholder="Message...">
-                        <button id="btnSend" class="btn active" style="padding: 10px;">
+                        <input type="text" id="chatInput" placeholder="Type a message..." maxlength="2000"
+                            autocomplete="off">
+                        <button id="btnSend" class="btn active btn-send" title="Send">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <line x1="22" y1="2" x2="11" y2="13"></line>
                                 <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -145,22 +173,30 @@
     </div>
 
     <!-- Modals -->
-    <div id="dialogOverlay"
-        style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; align-items: center; justify-content: center;">
-        <div
-            style="background: var(--bg-solid); padding: 24px; border-radius: 16px; border: 1px solid var(--glass-border); width: 400px; max-width: 90%; text-align: center;">
-            <h3 id="dialogTitle" style="margin-bottom: 12px;">Request</h3>
-            <p id="dialogDesc" style="color: var(--text-dim); margin-bottom: 24px;"></p>
-            <div id="dialogActions" style="display: flex; gap: 12px; justify-content: center; flex-direction: column;">
-            </div>
+    <div id="dialogOverlay" class="dialog-overlay">
+        <div class="dialog-card">
+            <h3 id="dialogTitle">Request</h3>
+            <p id="dialogDesc" class="dialog-desc"></p>
+            <div id="dialogActions" class="dialog-actions"></div>
         </div>
     </div>
+
+    <!-- Toast Notifications -->
+    <div id="toastContainer" class="toast-container"></div>
 
     <!-- Debug Log -->
     <div id="logOverlay"></div>
 
+    <!-- Scripts (order matters) -->
+    <script src="/static/js/config.js"></script>
+    <script src="/static/js/state.js"></script>
+    <script src="/static/js/ui.js"></script>
+    <script src="/static/js/chat.js"></script>
+    <script src="/static/js/participants.js"></script>
+    <script src="/static/js/stats.js"></script>
     <script src="/static/js/signaling.js"></script>
     <script src="/static/js/webrtc.js"></script>
+    <script src="/static/js/controls.js"></script>
     <script src="/static/js/app.js"></script>
 </body>
 

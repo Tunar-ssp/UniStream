@@ -23,6 +23,7 @@
 static volatile bool g_running = true;
 static std::string g_target_res = "1080p";
 static bool g_res_changed = false;
+static bool g_use_pacing = true;
 
 void signal_handler(int) { g_running = false; }
 
@@ -64,6 +65,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // Default FPS: follow monitor refresh when available (e.g., 165/240 Hz)
+    if (capture.refreshRateHz() > 0) {
+        target_fps = capture.refreshRateHz();
+    }
+
     // ── 2. H264 encoder ──────────────────────────────────────
     H264Encoder encoder;
     g_target_res = "1080p"; // Force default to 1080p instead of 6K
@@ -82,10 +88,24 @@ int main(int argc, char* argv[]) {
     });
 
     streamer.onFpsChange([&](int fps) {
-        if (fps == 30 || fps == 45 || fps == 60 || fps == 120) {
-            target_fps = fps;
-            encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
+        // fps == 0 means "native" (follow display refresh when known; otherwise no forced pacing)
+        if (fps <= 0) {
+            const int hz = capture.refreshRateHz();
+            if (hz > 0) {
+                target_fps = hz;
+                g_use_pacing = true;
+                printf("[main] FPS set to native (%d Hz)\n", target_fps);
+                encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
+            } else {
+                g_use_pacing = false;
+                printf("[main] FPS set to native (pacing disabled)\n");
+            }
+            return;
         }
+
+        g_use_pacing = true;
+        target_fps = fps;
+        encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
     });
 
     streamer.onShutdown([]() {
@@ -110,12 +130,13 @@ int main(int argc, char* argv[]) {
     // ── 4. Main capture/encode/stream loop ───────────────────
     printf("[main] Streaming started. Press Ctrl+C to stop.\n");
 
-    auto frame_duration = std::chrono::microseconds(1000000 / target_fps);
+    auto frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps));
     auto start_time = std::chrono::steady_clock::now();
     uint64_t frame_count = 0;
     auto fps_timer = start_time;
 
     std::vector<uint8_t> annexb;
+    annexb.reserve((size_t)init_w * (size_t)init_h); // best-effort initial reserve
 
     while (g_running) {
         // If nobody is watching, avoid burning CPU on capture/encode.
@@ -142,7 +163,9 @@ int main(int argc, char* argv[]) {
             encoder.reinit(dw, dh, target_fps, bitrate_kbps);
         }
 
-        frame_duration = std::chrono::microseconds(1000000 / target_fps);
+        if (g_use_pacing) {
+            frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps));
+        }
 
         auto frame_start = std::chrono::steady_clock::now();
 
@@ -154,7 +177,7 @@ int main(int argc, char* argv[]) {
         }
 
         // Encode (with scaling)
-        auto nals = encoder.encode(frame, capture.stride(), capture.width(), capture.height());
+        const auto& nals = encoder.encodeView(frame, capture.stride(), capture.width(), capture.height());
 
         // Compute timestamp
         auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -166,6 +189,7 @@ int main(int argc, char* argv[]) {
             bool is_key = false;
             for (auto& nal : nals) total += (size_t)nal.size;
 
+            if (annexb.capacity() < total) annexb.reserve(total);
             annexb.resize(total);
             size_t off = 0;
             for (auto& nal : nals) {
@@ -194,11 +218,13 @@ int main(int argc, char* argv[]) {
             fps_timer = now;
         }
 
-        // Frame pacing
-        auto frame_end = std::chrono::steady_clock::now();
-        auto frame_time = frame_end - frame_start;
-        if (frame_time < frame_duration) {
-            std::this_thread::sleep_for(frame_duration - frame_time);
+        // Frame pacing (disabled when using native FPS)
+        if (g_use_pacing) {
+            auto frame_end = std::chrono::steady_clock::now();
+            auto frame_time = frame_end - frame_start;
+            if (frame_time < frame_duration) {
+                std::this_thread::sleep_for(frame_duration - frame_time);
+            }
         }
     }
 

@@ -16,6 +16,9 @@ struct H264Encoder::Impl {
 
     // Temp buffer for color conversion (BGRA → I420)
     std::vector<uint8_t> yuv_buf;
+
+    // Reused NAL output to avoid per-frame allocations.
+    std::vector<H264Encoder::NalUnit> out_nals;
 };
 
 H264Encoder::H264Encoder() : impl_(std::make_unique<Impl>()) {}
@@ -155,9 +158,9 @@ static void bgra_to_i420_scaled(const uint8_t* bgra, int stride,
     }
 }
 
-std::vector<H264Encoder::NalUnit> H264Encoder::encode(const uint8_t* bgra, int stride, int src_w, int src_h) {
-    std::vector<NalUnit> result;
-    if (!impl_->encoder) return result;
+const std::vector<H264Encoder::NalUnit>& H264Encoder::encodeView(const uint8_t* bgra, int stride, int src_w, int src_h) {
+    impl_->out_nals.clear();
+    if (!impl_->encoder) return impl_->out_nals;
 
     // Convert & Scale BGRA → I420 into x264's picture planes
     bgra_to_i420_scaled(bgra, stride,
@@ -179,16 +182,21 @@ std::vector<H264Encoder::NalUnit> H264Encoder::encode(const uint8_t* bgra, int s
 
     if (frame_size < 0) {
         fprintf(stderr, "[encoder] Encode error\n");
-        return result;
+        return impl_->out_nals;
     }
 
     for (int i = 0; i < num_nals; i++) {
-        result.push_back({
+        impl_->out_nals.push_back({
             nals[i].p_payload,
             nals[i].i_payload,
             impl_->pic_out.b_keyframe != 0,
         });
     }
 
-    return result;
+    return impl_->out_nals;
+}
+
+std::vector<H264Encoder::NalUnit> H264Encoder::encode(const uint8_t* bgra, int stride, int src_w, int src_h) {
+    const auto& view = encodeView(bgra, stride, src_w, src_h);
+    return std::vector<NalUnit>(view.begin(), view.end());
 }

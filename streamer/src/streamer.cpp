@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <chrono>
 #include <cstdio>
+#include <vector>
 
 // ── Viewer peer ──────────────────────────────────────────────────────
 struct ViewerPeer {
@@ -284,40 +285,43 @@ void Streamer::Impl::handleIce(const std::string& viewer_id, const std::string& 
 }
 
 void Streamer::sendFrame(const uint8_t* data, int size, uint64_t timestamp_us, bool /*is_keyframe*/, int cursor_x, int cursor_y) {
-    std::lock_guard<std::mutex> lk(impl_->mtx);
-
     // Convert timestamp to RTP units (90kHz clock)
     uint32_t rtp_ts = (uint32_t)(timestamp_us * 90 / 1000);  // us → 90kHz ticks
 
-    // Prepare cursor update JSON
-    SimpleJson cursor_json;
-    cursor_json.set("type", "cursor");
-    cursor_json.set("x", std::to_string(cursor_x));
-    cursor_json.set("y", std::to_string(cursor_y));
-    std::string cursor_msg = cursor_json.dump();
+    // Snapshot ready peers under lock, then release lock while sending.
+    std::vector<std::shared_ptr<ViewerPeer>> ready;
+    ready.reserve(8);
+    {
+        std::lock_guard<std::mutex> lk(impl_->mtx);
+        for (auto& kv : impl_->viewers) {
+            const auto& peer = kv.second;
+            if (peer && peer->ready) ready.push_back(peer);
+        }
+    }
 
-    for (auto& [id, peer] : impl_->viewers) {
-        if (!peer->ready) continue;
+    // Throttle cursor updates (they don't need to be sent every video frame).
+    static auto last_cursor_send = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const bool send_cursor = (now - last_cursor_send) >= std::chrono::milliseconds(33); // ~30Hz
+    std::string cursor_msg;
+    if (send_cursor) {
+        last_cursor_send = now;
+        cursor_msg.reserve(64);
+        cursor_msg = std::string("{\"type\":\"cursor\",\"x\":\"") + std::to_string(cursor_x) + "\",\"y\":\"" + std::to_string(cursor_y) + "\"}";
+    }
 
+    for (auto& peer : ready) {
         try {
-            // Broadcast cursor over control datachannel
-            if (peer->dc_control && peer->dc_control->isOpen()) {
+            if (send_cursor && peer->dc_control && peer->dc_control->isOpen()) {
                 peer->dc_control->send(cursor_msg);
             }
 
-            // Send video
             if (peer->video_track) {
-                // Update RTP timestamp
                 peer->rtp_config->timestamp = rtp_ts;
-
-                // Send the H264 frame (annexb). The packetizer handles NAL splitting + RTP.
-                peer->video_track->send(
-                    reinterpret_cast<const std::byte*>(data),
-                    size
-                );
+                peer->video_track->send(reinterpret_cast<const std::byte*>(data), size);
             }
         } catch (const std::exception& e) {
-            fprintf(stderr, "[streamer] Send error to %s: %s\n", id.c_str(), e.what());
+            fprintf(stderr, "[streamer] Send error: %s\n", e.what());
         }
     }
 }

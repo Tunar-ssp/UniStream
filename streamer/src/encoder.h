@@ -32,6 +32,10 @@ public:
     /// Automatically scales from [source_width x source_height] to the initialized dimensions
     std::vector<NalUnit> encode(const uint8_t* bgra, int stride, int source_width, int source_height);
 
+    /// Encode frame and return a reference to an internal vector reused across calls.
+    /// The reference remains valid until the next encodeView() call.
+    const std::vector<NalUnit>& encodeView(const uint8_t* bgra, int stride, int source_width, int source_height);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

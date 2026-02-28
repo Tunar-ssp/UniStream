@@ -31,6 +31,8 @@ public:
     int height() const { return height_; }
     int stride() const { return stride_; }
 
+    int refreshRateHz() const { return refresh_rate_hz_; }
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -38,4 +40,5 @@ private:
     int width_  = 0;
     int height_ = 0;
     int stride_ = 0;
+    int refresh_rate_hz_ = 0;
 };
