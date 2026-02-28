@@ -1,7 +1,7 @@
 # UniStream
 
 Screen sharing over local network for university presentations. Built because the university had computers in a classroom but no projector. Teachers broadcast desktop to student computers via WebRTC. Fast and simple.
-
+![UniStream Active Session](screenshots/waiting_screen.png)
 ![UniStream Active Session](screenshots/active_stream.png)
 
 Windows: streaming only (no input control). Linux(currently not tested): streaming + remote mouse/keyboard control.
