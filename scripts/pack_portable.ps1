@@ -42,17 +42,18 @@ if (Test-Path $streamerExe) {
 $vbsSrc = Join-Path $root "scripts\UniStream.vbs"
 $ps1Src = Join-Path $root "scripts\UniStream.ps1"
 
-if (Test-Path $vbsSrc) { Copy-Item -Force $vbsSrc (Join-Path $bin "UniStream.vbs") }
+if (Test-Path $vbsSrc) { Copy-Item -Force $vbsSrc (Join-Path $dst "UniStream.vbs") }
 if (Test-Path $ps1Src) { Copy-Item -Force $ps1Src (Join-Path $bin "UniStream.ps1") }
 
 # 4. Cleanup legacy launchers from project root or portable root
-$cleanup = @("Start-UniStream.ps1", "UniStream.ps1", "UniStream.vbs")
+$cleanup = @("Start-UniStream.ps1", "UniStream.ps1")
 foreach ($f in $cleanup) {
     $p1 = Join-Path $root $f
     $p2 = Join-Path $dst $f
     if (Test-Path $p1) { Remove-Item -Force $p1 }
-    if (Test-Path $p2) { Remove-Item -Force $p2 }
+    # Only remove from $dst if it's not the VBS we just meant to put there
+    if ($f -ne "UniStream.vbs" -and (Test-Path $p2)) { Remove-Item -Force $p2 }
 }
 
 Write-Host "[scripts] Portable pack complete!" -ForegroundColor Green
-Write-Host "[scripts] Launcher: $bin\UniStream.vbs" -ForegroundColor Cyan
+Write-Host "[scripts] Launcher: $dst\UniStream.vbs" -ForegroundColor Cyan

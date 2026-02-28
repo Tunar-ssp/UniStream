@@ -20,9 +20,11 @@ $skipStreamer = $env:UNISTREAM_SKIP_STREAMER_BUILD
 
 if ([string]::IsNullOrWhiteSpace($skipStreamer) -or $skipStreamer -eq "0") {
     $buildDir = Join-Path $root "streamer\build"
-    if (-not (Test-Path $buildDir)) {
-        New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+    if (Test-Path $buildDir) {
+        Write-Host "[scripts] Clearing old CMake build cache" -ForegroundColor Yellow
+        Remove-Item -Force -Recurse $buildDir
     }
+    New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 
     # Auto-detect vcpkg toolchain
     $cmakeExtra = @()
