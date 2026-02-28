@@ -56,11 +56,11 @@ bool H264Encoder::reinit(int width, int height, int fps, int bitrate_kbps) {
     impl_->params.rc.i_lookahead   = 0;
     impl_->params.b_vfr_input      = 0;
 
-    // Bitrate control
-    impl_->params.rc.i_rc_method   = X264_RC_ABR;
-    impl_->params.rc.i_bitrate     = bitrate_kbps;
+    // Bitrate control: Use CRF (Constant Rate Factor) for better quality/performance
+    impl_->params.rc.i_rc_method   = X264_RC_CRF;
+    impl_->params.rc.f_rf_constant = 24.0;
     impl_->params.rc.i_vbv_max_bitrate = bitrate_kbps;
-    impl_->params.rc.i_vbv_buffer_size = std::max(1, bitrate_kbps / 2);
+    impl_->params.rc.i_vbv_buffer_size = bitrate_kbps / 2;
 
     // Keyframes
     impl_->params.i_keyint_max     = fps * 4;

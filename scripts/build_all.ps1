@@ -27,6 +27,10 @@ if ([string]::IsNullOrWhiteSpace($skipStreamer) -or $skipStreamer -eq "0") {
     # Auto-detect vcpkg toolchain
     $cmakeExtra = @()
     $vcpkgRoot = $env:VCPKG_ROOT
+    if ([string]::IsNullOrWhiteSpace($vcpkgRoot) -and (Test-Path "C:\Users\Tunar\vcpkg")) {
+        $vcpkgRoot = "C:\Users\Tunar\vcpkg"
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($vcpkgRoot)) {
         $toolchain = Join-Path $vcpkgRoot "scripts\buildsystems\vcpkg.cmake"
         if (Test-Path $toolchain) {
@@ -39,6 +43,8 @@ if ([string]::IsNullOrWhiteSpace($skipStreamer) -or $skipStreamer -eq "0") {
         Write-Host "[scripts] VCPKG_ROOT not set; CMake will use system-installed libs" -ForegroundColor Yellow
     }
 
+    Write-Host "[scripts] Configuring CMake with UNISTREAM_NO_CONSOLE=ON"
+    $cmakeExtra += "-DUNISTREAM_NO_CONSOLE=ON"
     cmake -S (Join-Path $root "streamer") -B $buildDir @cmakeExtra
     if ($LASTEXITCODE -ne 0) { throw "CMake configure failed (streamer)" }
 

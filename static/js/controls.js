@@ -20,13 +20,9 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
         UI.btnStopService.onclick = async () => {
             if (!confirm('Stop UniStream server and streamer?')) return;
             try {
-                const r = await fetch('/shutdown_all', { method: 'POST' });
-                if (!r.ok) {
-                    const t = await r.text();
-                    log(`Stop failed: ${t}`, 'error');
-                    return;
-                }
+                fetch('/shutdown_all', { method: 'POST' }).catch(() => { });
                 log('Stopping server...', 'info');
+                setTimeout(() => window.close(), 1000);
             } catch (e) {
                 log(`Stop failed: ${e}`, 'error');
             }
@@ -36,21 +32,15 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
     // ── Fullscreen ──────────────────────────────────────────────
     if (UI.btnFullscreen) {
         UI.btnFullscreen.onclick = () => {
+            const wrapper = document.querySelector('.video-wrapper');
+            if (!wrapper) return;
             if (!document.fullscreenElement) {
-                const el = document.documentElement;
-                const req = (el && el.requestFullscreen) ? el.requestFullscreen.bind(el)
-                    : (UI.app && UI.app.requestFullscreen) ? UI.app.requestFullscreen.bind(UI.app)
-                        : null;
-                if (!req) return;
-                Promise.resolve(req()).then(() => UI.app.classList.add('theater-mode')).catch(() => { });
+                const req = wrapper.requestFullscreen || wrapper.webkitRequestFullscreen;
+                if (req) req.call(wrapper).catch(() => { });
             } else {
-                document.exitFullscreen().then(() => UI.app.classList.remove('theater-mode')).catch(() => { });
+                if (document.exitFullscreen) document.exitFullscreen();
             }
         };
-
-        document.addEventListener('fullscreenchange', () => {
-            if (!document.fullscreenElement) UI.app.classList.remove('theater-mode');
-        });
     }
 
     // ── Sidebar ─────────────────────────────────────────────────

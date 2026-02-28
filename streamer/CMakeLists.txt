@@ -9,13 +9,17 @@ option(UNISTREAM_NO_CONSOLE "Build Windows streamer with no console window" OFF)
 
 # ── Find dependencies ─────────────────────────────────────────────
 if(WIN32)
-    # Windows: avoid pkg-config
-    find_package(LibDataChannel REQUIRED)
-
-    find_path(X264_INCLUDE_DIR x264.h)
-    find_library(X264_LIBRARY NAMES x264 libx264)
-    if(NOT X264_INCLUDE_DIR OR NOT X264_LIBRARY)
-        message(FATAL_ERROR "x264 not found on Windows. Provide x264 include/lib paths.")
+    # Use vcpkg-friendly CONFIG mode
+    find_package(LibDataChannel CONFIG REQUIRED)
+    
+    # Try to find x264 via vcpkg/cmake config or fallback
+    find_package(x264 CONFIG QUIET)
+    if(NOT x264_FOUND)
+        find_path(X264_INCLUDE_DIR x264.h)
+        find_library(X264_LIBRARY NAMES x264 libx264)
+        if(NOT X264_INCLUDE_DIR OR NOT X264_LIBRARY)
+            message(FATAL_ERROR "x264 not found. Please ensure it is installed via vcpkg or provided in paths.")
+        endif()
     endif()
 else()
     find_package(PkgConfig REQUIRED)
@@ -79,8 +83,14 @@ target_link_libraries(unistream PRIVATE
 )
 
 if(WIN32)
+    if(TARGET x264::x264)
+        target_link_libraries(unistream PRIVATE x264::x264)
+    else()
+        target_include_directories(unistream PRIVATE ${X264_INCLUDE_DIR})
+        target_link_libraries(unistream PRIVATE ${X264_LIBRARY})
+    endif()
+    
     target_link_libraries(unistream PRIVATE
-        ${X264_LIBRARY}
         LibDataChannel::LibDataChannel
         d3d11
         dxgi

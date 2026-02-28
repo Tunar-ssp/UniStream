@@ -45,7 +45,7 @@ async def shutdown(req: Request):
         raise HTTPException(status_code=403, detail="Forbidden")
 
     loop = asyncio.get_running_loop()
-    loop.call_later(0.25, lambda: os._exit(0))
+    loop.call_later(1.5, lambda: os._exit(0))
     return {"ok": True}
 
 
@@ -64,7 +64,7 @@ async def shutdown_all(req: Request):
             pass
 
     loop = asyncio.get_running_loop()
-    loop.call_later(0.35, lambda: os._exit(0))
+    loop.call_later(1.5, lambda: os._exit(0))
     return {"ok": True}
 
 

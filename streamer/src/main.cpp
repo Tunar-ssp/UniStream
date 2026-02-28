@@ -72,8 +72,8 @@ int main(int argc, char* argv[]) {
 
     // ── 2. H264 encoder ──────────────────────────────────────
     H264Encoder encoder;
-    g_target_res = "1080p"; // Force default to 1080p instead of 6K
-    int init_w = 1920, init_h = 1080;
+    g_target_res = "native"; 
+    int init_w = capture.width(), init_h = capture.height();
     
     if (!encoder.reinit(init_w, init_h, target_fps, bitrate_kbps)) {
         fprintf(stderr, "Failed to initialize encoder\n");
