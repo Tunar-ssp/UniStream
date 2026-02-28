@@ -114,7 +114,7 @@ const uint8_t* ScreenCapture::grab() {
     DXGI_OUTDUPL_FRAME_INFO info{};
     ComPtr<IDXGIResource> res;
 
-    HRESULT hr = impl_->duplication->AcquireNextFrame(100, &info, &res);
+    HRESULT hr = impl_->duplication->AcquireNextFrame(5, &info, &res);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         return nullptr;
     }
@@ -142,8 +142,12 @@ const uint8_t* ScreenCapture::grab() {
     const size_t dstStride = (size_t)stride_;
     const size_t srcStride = (size_t)mapped.RowPitch;
 
-    for (int y = 0; y < height_; ++y) {
-        memcpy(impl_->buffer.data() + (size_t)y * dstStride, src + (size_t)y * srcStride, dstStride);
+    if (srcStride == dstStride) {
+        memcpy(impl_->buffer.data(), src, dstStride * (size_t)height_);
+    } else {
+        for (int y = 0; y < height_; ++y) {
+            memcpy(impl_->buffer.data() + (size_t)y * dstStride, src + (size_t)y * srcStride, dstStride);
+        }
     }
 
     impl_->ctx->Unmap(impl_->staging.Get(), 0);

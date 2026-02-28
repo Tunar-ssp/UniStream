@@ -71,6 +71,12 @@ body {
     font-weight: 700;
 }
 
+.brand .btn {
+    padding: 7px 12px;
+    font-size: 0.8rem;
+    border-radius: 10px;
+}
+
 .brand-icon {
     width: 30px;
     height: 30px;
@@ -234,6 +240,35 @@ body {
     background: var(--primary);
     border-color: var(--primary);
     box-shadow: 0 0 10px var(--primary-glow);
+}
+
+.select-pill {
+    position: relative;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.pill-val {
+    padding: 0 10px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: white;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    white-space: nowrap;
+}
+
+.select-pill select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
 }
 
 /* Sidebar */

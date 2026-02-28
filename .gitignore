@@ -1,12 +1,32 @@
-# Python
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# PyInstaller artifacts
 build/
-develop-eggs/
 dist/
+*.spec
+
+# C++ build artifacts
+streamer/build/
+streamer/cmake-build-*/
+
+# Portable runtime junk
+UniStream_Portable/*.log
+UniStream_Portable/*.err.log
+UniStream_Portable/url.txt
+UniStream_Portable/pids.txt
+
+# Python packaging
 downloads/
 eggs/
 .eggs/
@@ -20,35 +40,6 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
-venv/
-env/
-ENV/
-env.bak/
-venv.bak/
-.venv/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-
-# C++ build
-streamer/build/
-streamer/cmake-build-*/
-*.exe
-*.dll
-*.lib
-*.obj
-*.pdb
-
-# Logs
-*.log
-server.log
-
 # Test artifacts
 .pytest_cache/
 .coverage
@@ -58,6 +49,13 @@ htmlcov/
 tmp/
 temp/
 *.tmp
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
 
 # OS
 Thumbs.db

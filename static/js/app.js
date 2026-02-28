@@ -24,7 +24,12 @@
         partCount: document.getElementById('partCount'),
         btnShareScreen: document.getElementById('btnShareScreen'),
         btnFullscreen: document.getElementById('btnFullscreen'),
+        btnStopService: document.getElementById('btnStopService'),
         resSelector: document.getElementById('resSelector'),
+        fpsSelectorWrap: document.getElementById('fpsSelectorWrap'),
+        fpsSelector: document.getElementById('fpsSelector'),
+        pillRes: document.getElementById('pillRes'),
+        pillFps: document.getElementById('pillFps'),
         logOverlay: document.getElementById('logOverlay'),
         app: document.getElementById('app')
     };
@@ -53,7 +58,10 @@
         presenterId: null,
         participants: new Map(),
         videoWidth: 0,
-        videoHeight: 0
+        videoHeight: 0,
+        targetFps: (UI.fpsSelector && UI.fpsSelector.value) ? UI.fpsSelector.value : '60',
+        targetRes: (UI.resSelector && UI.resSelector.value) ? UI.resSelector.value : '1080p',
+        isPresenting: false
     };
 
     const log = (msg, level = "info") => {
@@ -64,8 +72,6 @@
         UI.logOverlay.scrollTop = UI.logOverlay.scrollHeight;
         console.log(`[App] ${msg}`);
     };
-
-    if (!isTeacher) UI.btnShareScreen.style.display = 'none';
 
     const isSmallScreen = window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
     if (isSmallScreen) {
@@ -107,6 +113,9 @@
                 state.presenterId = msg.presenter;
                 log(`Welcome! I am ${state.myId}, role: ${state.myRole}`);
 
+                if (!isTeacher) UI.btnShareScreen.style.display = 'none';
+                if (isTeacher && UI.fpsSelectorWrap) UI.fpsSelectorWrap.style.display = 'flex';
+
                 rtc = new WebRTCManager(signaling, state.myId);
                 rtc.onStream = (stream) => {
                     UI.video.srcObject = stream;
@@ -119,6 +128,12 @@
                     setStatus("connected", "Streaming");
                 };
                 rtc.onData = (label, data) => handleDataChannelMsg(label, data);
+                rtc.onShareStopped = () => {
+                    setPresentingUi(false);
+                    if (state.presenterId === state.myId) {
+                        setStatus("connected", "Streaming");
+                    }
+                };
 
                 if (msg.peers) {
                     for (let pid in msg.peers) state.participants.set(pid, { role: msg.peers[pid] });
@@ -140,11 +155,13 @@
 
             case "peer_left":
                 state.participants.delete(msg.peer_id);
+                const leftPeerId = msg.peer_id;
                 state.presenterId = msg.new_presenter;
                 renderParticipants();
                 addChatNotice(`${msg.peer_id} left`);
                 UI.statPresenter.textContent = state.presenterId || "None";
-                if (msg.peer_id === state.presenterId) teardownStream();
+                // If the leaving peer was the presenter, we should teardown (stream ended).
+                if (leftPeerId && leftPeerId === state.presenterId) teardownStream();
                 break;
 
             case "presenter_changed":
@@ -194,14 +211,54 @@
         }
     }
 
+    const updateResPill = () => {
+        if (!UI.pillRes || !UI.resSelector) return;
+        const v = UI.resSelector.value;
+        UI.pillRes.textContent = v === 'native' ? 'Native' : v;
+    };
+
+    const updateFpsPill = () => {
+        if (!UI.pillFps || !UI.fpsSelector) return;
+        const v = UI.fpsSelector.value;
+        UI.pillFps.textContent = v === 'native' ? 'Native FPS' : `${v} FPS`;
+    };
+
+    const setPresentingUi = (on) => {
+        state.isPresenting = on;
+        if (!UI.btnShareScreen) return;
+        UI.btnShareScreen.classList.toggle('active', !on);
+        UI.btnShareScreen.style.background = on ? 'rgba(239, 68, 68, 0.15)' : '';
+        UI.btnShareScreen.style.borderColor = on ? 'rgba(239, 68, 68, 0.35)' : '';
+        const icon = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                <line x1="8" y1="21" x2="16" y2="21"></line>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+            </svg>
+        `;
+        UI.btnShareScreen.innerHTML = `${icon}${on ? 'Stop Presentation' : 'Share Screen'}`;
+    };
+
     async function startSharing(mode) {
         try {
-            const stream = await rtc.startScreenShare(mode, state.participants);
+            if (UI.btnShareScreen) UI.btnShareScreen.style.display = '';
+            const stream = await rtc.startScreenShare(mode, state.participants, state.targetFps, state.targetRes);
             UI.video.srcObject = stream;
             UI.video.muted = true;
             UI.loader.classList.add("hidden");
             setStatus("connected", "You are Presenting");
-        } catch (e) { log(`Share failed: ${e}`, "error"); }
+            setPresentingUi(true);
+        } catch (e) {
+            const msg = (e && e.message) ? e.message : String(e);
+            log(`Share failed: ${msg}`, "error");
+            setPresentingUi(false);
+        }
+    }
+
+    function stopPresentation() {
+        if (rtc) rtc.stopAllSharing();
+        setPresentingUi(false);
+        setStatus("connected", "Streaming");
     }
 
     function handleShareRequest(source) {
@@ -245,13 +302,44 @@
         UI.chatInput.value = "";
     };
 
-    UI.btnShareScreen.onclick = () => startSharing('show_all');
+    UI.btnShareScreen.onclick = () => {
+        if (state.isPresenting) stopPresentation();
+        else startSharing('show_all');
+    };
+
+    if (isTeacher && UI.btnStopService) {
+        UI.btnStopService.style.display = '';
+        UI.btnStopService.onclick = async () => {
+            if (!confirm('Stop UniStream server?')) return;
+            try {
+                const r = await fetch('/shutdown_all', { method: 'POST' });
+                if (!r.ok) {
+                    const t = await r.text();
+                    log(`Stop failed: ${t}`, 'error');
+                    return;
+                }
+                log('Stopping server...', 'info');
+            } catch (e) {
+                log(`Stop failed: ${e}`, 'error');
+            }
+        };
+    }
+
     UI.btnFullscreen.onclick = () => {
         const app = UI.app;
         if (!document.fullscreenElement) {
-            app.requestFullscreen().then(() => app.classList.add('theater-mode'));
+            const el = document.documentElement;
+            const req = (el && el.requestFullscreen) ? el.requestFullscreen.bind(el)
+                : (app && app.requestFullscreen) ? app.requestFullscreen.bind(app)
+                : null;
+            if (!req) return;
+            Promise.resolve(req()).then(() => app.classList.add('theater-mode')).catch(() => {
+                // ignore
+            });
         } else {
-            document.exitFullscreen().then(() => app.classList.remove('theater-mode'));
+            document.exitFullscreen().then(() => app.classList.remove('theater-mode')).catch(() => {
+                // ignore
+            });
         }
     };
 
@@ -261,7 +349,7 @@
 
     UI.btnSidebar.onclick = () => {
         UI.sidebar.classList.toggle('hidden');
-        UI.btnSidebar.classList.toggle('active');
+        UI.btnSidebar.classList.toggle('active', !UI.sidebar.classList.contains('hidden'));
     };
 
     UI.video.addEventListener('click', () => {
@@ -281,9 +369,28 @@
 
     UI.resSelector.onchange = () => {
         const res = UI.resSelector.value;
+        state.targetRes = res;
+        updateResPill();
         log(`Resolution changed to: ${res}`);
         signaling.send({ type: 'set_resolution', target: 'teacher', res: res });
     };
+
+    if (UI.fpsSelector) {
+        UI.fpsSelector.onchange = () => {
+            if (!isTeacher) return;
+            state.targetFps = UI.fpsSelector.value;
+            updateFpsPill();
+            if (state.targetFps === 'native') {
+                log('FPS changed to: native');
+                return;
+            }
+
+            const fps = parseInt(state.targetFps, 10);
+            if (!Number.isFinite(fps)) return;
+            log(`FPS changed to: ${fps}`);
+            signaling.send({ type: 'set_fps', target: 'teacher', fps });
+        };
+    }
 
     function addChatMsg(sender, text, self) {
         const m = document.createElement('div');
@@ -332,12 +439,9 @@
             let btnAction = null;
 
             if (isTeacher && !isSelf) {
-                btnText = "📺";
+                btnText = "Make Presenter";
+                btnClass = "p-btn";
                 btnAction = () => signaling.send({ type: 'make_presenter', peer_id: id });
-            } else if (!isTeacher && isSelf && !isPres) {
-                btnText = "Request Share";
-                btnClass = "btn-request";
-                btnAction = () => signaling.send({ type: 'request_share' });
             }
 
             const shortName = (() => {
@@ -372,7 +476,32 @@
 
     let lastBytes = 0;
     setInterval(async () => {
-        if (!rtc || !rtc.pc) return;
+        if (!rtc) return;
+
+        if (state.isPresenting && rtc.localStream) {
+            const vt = rtc.localStream.getVideoTracks ? rtc.localStream.getVideoTracks()[0] : null;
+            if (vt && typeof vt.getSettings === 'function') {
+                const s = vt.getSettings();
+                if (s && s.width && s.height) UI.statRes.textContent = `${s.width}x${s.height}`;
+                if (s && s.frameRate) UI.statFps.textContent = Math.round(s.frameRate);
+            }
+        }
+
+        // If presenting, we have outbound PCs (not rtc.pc). Use the first one.
+        if (state.isPresenting && rtc.outboundPCs && rtc.outboundPCs.size > 0) {
+            const pc = rtc.outboundPCs.values().next().value;
+            if (!pc) return;
+            const s = await pc.getStats();
+            s.forEach(r => {
+                if (r.type === 'outbound-rtp' && r.kind === 'video') {
+                    if (r.frameWidth && r.frameHeight) UI.statRes.textContent = `${r.frameWidth}x${r.frameHeight}`;
+                    UI.statFps.textContent = Math.round(r.framesPerSecond || 0);
+                }
+            });
+            return;
+        }
+
+        if (!rtc.pc) return;
         const s = await rtc.pc.getStats();
         s.forEach(r => {
             if (r.type === 'inbound-rtp' && r.kind === 'video' && r.frameWidth) {
@@ -394,5 +523,8 @@
     // Bootstrap
     signaling.connect({ role: state.myRole, client_id: clientId });
     log("App initialized.");
+
+    updateResPill();
+    updateFpsPill();
 
 })();

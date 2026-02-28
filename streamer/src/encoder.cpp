@@ -45,14 +45,19 @@ bool H264Encoder::reinit(int width, int height, int fps, int bitrate_kbps) {
     impl_->params.i_height         = height;
     impl_->params.i_fps_num        = fps;
     impl_->params.i_fps_den        = 1;
-    impl_->params.i_threads        = 4; // Use 4 threads for performance
-    impl_->params.i_slice_count    = 1;
+    // 0 lets x264 choose based on CPU.
+    impl_->params.i_threads        = 0;
+    impl_->params.i_slice_count    = 0;
+    impl_->params.b_sliced_threads = 1;
+    impl_->params.i_sync_lookahead = 0;
+    impl_->params.rc.i_lookahead   = 0;
+    impl_->params.b_vfr_input      = 0;
 
     // Bitrate control
     impl_->params.rc.i_rc_method   = X264_RC_ABR;
     impl_->params.rc.i_bitrate     = bitrate_kbps;
-    impl_->params.rc.i_vbv_max_bitrate = bitrate_kbps * 2;
-    impl_->params.rc.i_vbv_buffer_size = bitrate_kbps;
+    impl_->params.rc.i_vbv_max_bitrate = bitrate_kbps;
+    impl_->params.rc.i_vbv_buffer_size = std::max(1, bitrate_kbps / 2);
 
     // Keyframes
     impl_->params.i_keyint_max     = fps * 4;

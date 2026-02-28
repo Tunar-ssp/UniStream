@@ -39,6 +39,8 @@ struct Streamer::Impl {
     uint32_t                              start_ssrc = 42;
 
     std::function<void(const std::string&)> resolution_cb;
+    std::function<void(int)>               fps_cb;
+    std::function<void()>                  shutdown_cb;
 
     void onWsMessage(const std::string& raw);
     void createOffer(const std::string& viewer_id);
@@ -126,6 +128,15 @@ void Streamer::Impl::onWsMessage(const std::string& raw) {
         std::string res = msg.get("res");
         printf("[streamer] Resolution change requested: %s\n", res.c_str());
         if (resolution_cb) resolution_cb(res);
+    }
+    else if (type == "set_fps") {
+        int fps = atoi(msg.get("fps").c_str());
+        printf("[streamer] FPS change requested: %d\n", fps);
+        if (fps_cb) fps_cb(fps);
+    }
+    else if (type == "shutdown") {
+        printf("[streamer] Shutdown requested by server\n");
+        if (shutdown_cb) shutdown_cb();
     }
 }
 
@@ -317,6 +328,14 @@ void Streamer::poll() {
 
 void Streamer::onResolutionChange(std::function<void(const std::string&)> cb) {
     impl_->resolution_cb = cb;
+}
+
+void Streamer::onFpsChange(std::function<void(int)> cb) {
+    impl_->fps_cb = cb;
+}
+
+void Streamer::onShutdown(std::function<void()> cb) {
+    impl_->shutdown_cb = cb;
 }
 
 

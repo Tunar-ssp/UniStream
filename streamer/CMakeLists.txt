@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(UNISTREAM_NO_CONSOLE "Build Windows streamer with no console window" OFF)
+
 # ── Find dependencies ─────────────────────────────────────────────
 if(WIN32)
     # Windows: avoid pkg-config
@@ -42,6 +44,13 @@ add_executable(unistream
     src/streamer.cpp
     src/input_controller.cpp
 )
+
+if(WIN32 AND UNISTREAM_NO_CONSOLE)
+    set_target_properties(unistream PROPERTIES WIN32_EXECUTABLE TRUE)
+    if(MSVC)
+        target_link_options(unistream PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
+    endif()
+endif()
 
 target_include_directories(unistream PRIVATE
     src
@@ -89,4 +98,6 @@ if(LibDataChannel_FOUND AND NOT WIN32)
     target_link_libraries(unistream PRIVATE LibDataChannel::LibDataChannel)
 endif()
 
-target_compile_options(unistream PRIVATE -Wall -Wextra -O2)
+if(NOT WIN32)
+    target_compile_options(unistream PRIVATE -Wall -Wextra -O2)
+endif()

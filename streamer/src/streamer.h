@@ -34,6 +34,12 @@ public:
     /// Callback for when a viewer (teacher) requests a resolution change
     void onResolutionChange(std::function<void(const std::string&)> cb);
 
+    /// Callback for when server requests FPS change
+    void onFpsChange(std::function<void(int)> cb);
+
+    /// Callback for when server requests streamer shutdown
+    void onShutdown(std::function<void()> cb);
+
     /// Number of connected viewers
     int viewerCount() const;
 

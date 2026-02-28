@@ -6,10 +6,13 @@ Minimal FastAPI WebSocket signaling for WebRTC screen sharing.
 import asyncio
 import json
 import logging
+import os
+import sys
+import socket
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,7 +22,10 @@ logger = logging.getLogger("unistream")
 app = FastAPI(title="UniStream Signaling")
 
 # Mount static files for CSS/JS
-STATIC_DIR = Path(__file__).parent / "static"
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    STATIC_DIR = Path(sys._MEIPASS) / "static"
+else:
+    STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # State
@@ -49,6 +55,93 @@ def _reset_state_for_tests() -> None:
 async def index():
     html = (STATIC_DIR / "index.html").read_text()
     return HTMLResponse(html)
+
+
+def _get_local_ips() -> set[str]:
+    ips: set[str] = {"127.0.0.1", "::1"}
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None):
+            ip = info[4][0]
+            if ip:
+                ips.add(ip)
+    except Exception:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ips.add(s.getsockname()[0])
+        finally:
+            s.close()
+    except Exception:
+        pass
+    return ips
+
+
+def _is_local_request(req: Request) -> bool:
+    try:
+        client_host = req.client.host if req.client else ""
+    except Exception:
+        client_host = ""
+    if not client_host:
+        return False
+    return client_host in _get_local_ips()
+
+
+@app.post("/shutdown")
+async def shutdown(req: Request):
+    enabled = os.getenv("UNISTREAM_ENABLE_SHUTDOWN", "0") == "1"
+    if not enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    client_host = req.client.host if req.client else ""
+    key = os.getenv("UNISTREAM_SHUTDOWN_KEY", "")
+    supplied = req.headers.get("x-unistream-shutdown-key", "")
+
+    authorized = False
+    if _is_local_request(req):
+        authorized = True
+    elif key and supplied and supplied == key:
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    loop = asyncio.get_running_loop()
+    loop.call_later(0.25, lambda: os._exit(0))
+    return {"ok": True}
+
+
+@app.post("/shutdown_all")
+async def shutdown_all(req: Request):
+    enabled = os.getenv("UNISTREAM_ENABLE_SHUTDOWN", "0") == "1"
+    if not enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    client_host = req.client.host if req.client else ""
+    key = os.getenv("UNISTREAM_SHUTDOWN_KEY", "")
+    supplied = req.headers.get("x-unistream-shutdown-key", "")
+
+    authorized = False
+    if _is_local_request(req):
+        authorized = True
+    elif key and supplied and supplied == key:
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    ws = peers.get("teacher")
+    if ws is not None:
+        try:
+            await ws.send_text(json.dumps({"type": "shutdown"}))
+        except Exception:
+            pass
+
+    loop = asyncio.get_running_loop()
+    loop.call_later(0.35, lambda: os._exit(0))
+    return {"ok": True}
 
 
 @app.websocket("/ws")
@@ -207,9 +300,20 @@ async def ws_endpoint(websocket: WebSocket):
             
             elif msg_type in ["grant_share", "deny_share", "stop_share"]:
                 if peer_roles.get(peer_id) == "teacher" and isinstance(target, str) and target in peers:
+                    mode = msg.get("mode")
+
+                    if msg_type == "grant_share" and mode == "show_all":
+                        async with lock:
+                            current_presenter = target
+                        logger.info(f"Presenter changed to: {target}")
+                        await _broadcast({
+                            "type": "presenter_changed",
+                            "presenter": target
+                        })
+
                     await peers[target].send_text(json.dumps({
                         "type": msg_type,
-                        "mode": msg.get("mode")
+                        "mode": mode
                     }))
                         
             elif msg_type == "chat_broadcast":
@@ -226,6 +330,14 @@ async def ws_endpoint(websocket: WebSocket):
                     await peers[target].send_text(json.dumps({
                         "type": "set_resolution",
                         "res": msg.get("res")
+                    }))
+
+            elif msg_type == "set_fps":
+                if isinstance(target, str) and target in peers:
+                    logger.info(f"Setting FPS for {target} to {msg.get('fps')}")
+                    await peers[target].send_text(json.dumps({
+                        "type": "set_fps",
+                        "fps": msg.get("fps")
                     }))
 
     except WebSocketDisconnect:
@@ -274,5 +386,13 @@ async def _broadcast(msg_dict: dict, exclude: str = None):
 
 
 if __name__ == "__main__":
+    import argparse
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--log-level", default="info")
+    args = parser.parse_args()
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)

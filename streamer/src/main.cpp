@@ -28,8 +28,8 @@ void signal_handler(int) { g_running = false; }
 
 int main(int argc, char* argv[]) {
     std::string signaling_url = "ws://localhost:8080/ws";
-    int target_fps  = 30;
-    int bitrate_kbps = 4000;
+    int target_fps  = 60;
+    int bitrate_kbps = 8000;
 
     // Parse args
     for (int i = 1; i < argc; i++) {
@@ -39,7 +39,7 @@ int main(int argc, char* argv[]) {
             bitrate_kbps = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             printf("Usage: %s [ws://host:port/ws] [--fps N] [--bitrate KBPS]\n", argv[0]);
-            printf("  Default: ws://localhost:8080/ws --fps 30 --bitrate 4000\n");
+            printf("  Default: ws://localhost:8080/ws --fps 60 --bitrate 8000\n");
             return 0;
         } else {
             signaling_url = argv[i];
@@ -81,6 +81,17 @@ int main(int argc, char* argv[]) {
         g_res_changed = true;
     });
 
+    streamer.onFpsChange([&](int fps) {
+        if (fps == 30 || fps == 45 || fps == 60 || fps == 120) {
+            target_fps = fps;
+            encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
+        }
+    });
+
+    streamer.onShutdown([]() {
+        g_running = false;
+    });
+
     if (!streamer.connect(signaling_url)) {
         fprintf(stderr, "Failed to connect to signaling server\n");
         return 1;
@@ -104,7 +115,15 @@ int main(int argc, char* argv[]) {
     uint64_t frame_count = 0;
     auto fps_timer = start_time;
 
+    std::vector<uint8_t> annexb;
+
     while (g_running) {
+        // If nobody is watching, avoid burning CPU on capture/encode.
+        if (streamer.viewerCount() == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+
         if (g_res_changed) {
             g_res_changed = false;
             int dw = capture.width(), dh = capture.height();
@@ -123,6 +142,8 @@ int main(int argc, char* argv[]) {
             encoder.reinit(dw, dh, target_fps, bitrate_kbps);
         }
 
+        frame_duration = std::chrono::microseconds(1000000 / target_fps);
+
         auto frame_start = std::chrono::steady_clock::now();
 
         // Capture
@@ -139,18 +160,24 @@ int main(int argc, char* argv[]) {
         auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
             frame_start - start_time);
 
-        // Get cursor position
-        int cursor_x = 0, cursor_y = 0;
-        capture.getCursorPosition(cursor_x, cursor_y);
-
         // Concatenate all NAL units into one Annex B buffer for the streamer
-        if (!nals.empty() && streamer.viewerCount() > 0) {
-            std::vector<uint8_t> annexb;
+        if (!nals.empty()) {
+            size_t total = 0;
             bool is_key = false;
+            for (auto& nal : nals) total += (size_t)nal.size;
+
+            annexb.resize(total);
+            size_t off = 0;
             for (auto& nal : nals) {
-                annexb.insert(annexb.end(), nal.data, nal.data + nal.size);
+                memcpy(annexb.data() + off, nal.data, (size_t)nal.size);
+                off += (size_t)nal.size;
                 if (nal.is_keyframe) is_key = true;
             }
+
+            // Get cursor position only when we are actually sending.
+            int cursor_x = 0, cursor_y = 0;
+            capture.getCursorPosition(cursor_x, cursor_y);
+
             streamer.sendFrame(annexb.data(), (int)annexb.size(),
                                elapsed.count(), is_key, cursor_x, cursor_y);
         }

@@ -11,6 +11,7 @@ class WebRTCManager {
         this.localStream = null;
         this.onStream = null;
         this.onData = null;
+        this.onShareStopped = null;
 
         const defaultIceServers = [
             { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
@@ -102,14 +103,53 @@ class WebRTCManager {
         };
     }
 
-    async startScreenShare(mode, participants) {
+    async startScreenShare(mode, participants, targetFps = null, targetRes = null) {
         try {
             console.log(`[WebRTC] Starting screen share (Mode: ${mode})`);
-            const constraints = {
-                video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } },
-                audio: false
+            const pickRes = (r) => {
+                switch (r) {
+                    case '4k': return { w: 3840, h: 2160 };
+                    case '2k': return { w: 2560, h: 1440 };
+                    case '1080p': return { w: 1920, h: 1080 };
+                    case '720p': return { w: 1280, h: 720 };
+                    case '480p': return { w: 854, h: 480 };
+                    default: return null;
+                }
             };
-            this.localStream = await navigator.mediaDevices.getDisplayMedia(constraints);
+
+            const res = (targetRes && targetRes !== 'native') ? pickRes(targetRes) : null;
+            const video = res
+                ? { width: { ideal: res.w }, height: { ideal: res.h } }
+                : {};
+            if (targetFps && targetFps !== 'native') {
+                const fps = Number(targetFps);
+                if (Number.isFinite(fps) && fps > 0) {
+                    video.frameRate = { ideal: fps, max: fps };
+                }
+            }
+
+            const constraints = { video: Object.keys(video).length ? video : true, audio: false };
+
+            const md = (navigator && navigator.mediaDevices) ? navigator.mediaDevices : null;
+            const getDM = md && typeof md.getDisplayMedia === 'function' ? md.getDisplayMedia.bind(md) : null;
+            const legacyGetDM = (navigator && typeof navigator.getDisplayMedia === 'function') ? navigator.getDisplayMedia.bind(navigator) : null;
+
+            if (!getDM && !legacyGetDM) {
+                const isSecure = (window.isSecureContext === true) || (location.hostname === 'localhost') || (location.hostname === '127.0.0.1');
+                const hint = isSecure
+                    ? 'Your browser does not support screen capture.'
+                    : 'Screen capture requires HTTPS (or localhost). Open the site via https:// or run locally.';
+                throw new Error(`Screen share not available. ${hint}`);
+            }
+
+            if (getDM) {
+                this.localStream = await getDM(constraints);
+            } else {
+                // Very old browsers (rare). Keep for completeness.
+                this.localStream = await new Promise((resolve, reject) => {
+                    legacyGetDM(constraints, resolve, reject);
+                });
+            }
 
             if (mode === 'show_all') {
                 this.signaling.send({ type: "make_presenter", peer_id: this.myId });
@@ -163,6 +203,11 @@ class WebRTCManager {
         this.outboundPCs.forEach(pc => pc.close());
         this.outboundPCs.clear();
         this.outboundIceQueues.clear();
+        try {
+            if (this.onShareStopped) this.onShareStopped();
+        } catch (e) {
+            // ignore
+        }
     }
 
     cleanupInbound() {

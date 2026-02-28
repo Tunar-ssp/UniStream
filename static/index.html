@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>UniStream Studio V2.1</title>
+    <title>UniStream Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -22,6 +22,9 @@
                         </svg>
                     </div>
                     <span>UniStream <span style="font-weight: 300; opacity: 0.7;">Studio</span></span>
+                    <button class="btn" id="btnStopService" title="Stop Service" style="display:none; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.35);">
+                        Stop Service
+                    </button>
                 </div>
 
                 <div style="display: flex; gap: 16px;">
@@ -66,16 +69,26 @@
                     Share Screen
                 </button>
 
-                <div class="btn"
-                    style="padding: 0 8px; border-radius: 12px; height: 42px; display: flex; align-items: center; background: rgba(0,0,0,0.3);">
-                    <select id="resSelector"
-                        style="background: transparent; border: none; color: white; font-family: inherit; font-size: 0.8rem; outline: none; cursor: pointer; padding: 0 8px;">
+                <div class="select-pill">
+                    <div class="pill-val" id="pillRes">1080p</div>
+                    <select id="resSelector" aria-label="Resolution">
                         <option value="native">Native (Full)</option>
                         <option value="4k">4K (High)</option>
                         <option value="2k">2K (Standard)</option>
                         <option value="1080p" selected>1080p (Fast)</option>
                         <option value="720p">720p (Eco)</option>
                         <option value="480p">480p (Lowest)</option>
+                    </select>
+                </div>
+
+                <div class="select-pill" id="fpsSelectorWrap" style="display:none;">
+                    <div class="pill-val" id="pillFps">60 FPS</div>
+                    <select id="fpsSelector" aria-label="FPS">
+                        <option value="native">Native FPS</option>
+                        <option value="30">30 FPS</option>
+                        <option value="45">45 FPS</option>
+                        <option value="60" selected>60 FPS</option>
+                        <option value="120">120 FPS</option>
                     </select>
                 </div>
 
