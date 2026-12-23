@@ -1,89 +1,59 @@
-# UniStream
+![UniStream](docs/images/banner.png)
 
-Screen sharing over local network for university presentations. Built because the university had computers in a classroom but no projector. Teachers broadcast desktop to student computers via WebRTC. Fast and simple.
-![UniStream Active Session](screenshots/waiting_screen.png)
-![UniStream Active Session](screenshots/active_stream.png)
+One of our university classrooms had computers but no projector. So I made this: the teacher shares their screen, and everyone else opens a link in the browser and watches it live.
 
-Windows: streaming only (no input control). Linux(currently not tested): streaming + remote mouse/keyboard control.
+It runs on the local network. Students don't install anything.
 
-## Overview
+![A student's browser, watching my neural snake run on the other computer](docs/images/demo.gif)
 
-UniStream enables educators to:
-- **Stream their desktop** directly to student browsers (H.264 video codec)
-- **Support multiple concurrent viewers** with peer-to-peer connections
-- **Control who can present** via role-based access management
-- **Chat and collaborate** through integrated messaging
-- **Monitor connection quality** with real-time statistics (bitrate, FPS, latency)
+This is what a student sees. The other computer is running my [neural snake](https://github.com/Tunar-ssp/neural-snake-from-scratch). The orange dot is the teacher's mouse.
 
-No external cloud service required—everything runs on your local network.
+## How it works
 
-### System Architecture
+![The streamer captures and encodes the teacher's screen once and sends it to every student. The Python server only connects them and carries the chat](docs/images/how-it-works.png)
 
-```
-┌──────────────────┐                 ┌──────────────────┐
-│  C++ Streamer    │                 │  Web Browsers    │
-│  (Teacher PC)    │                 │  (Students)      │
-│                  │                 │                  │
-│ • Screen Capture ├─── WebRTC ──────┤ • H.264 Decode   │
-│ • H.264 Encode   │   (P2P Media)    │ • Video Display  │
-│ • Input Recv.    │                 │ • Chat           │
-└────────┬─────────┘                 └────────┬─────────┘
-         │                                    │
-         │         WebSocket Signaling        │
-         └────────────────┬────────────────────┘
-                          │
-                   ┌──────▼────────┐
-                   │  Python Server │
-                   │  (FastAPI)     │
-                   │ :8080/ws       │
-                   └────────────────┘
-                   Peer coordination
-```
+- `streamer/` is the C++ part. It captures the screen (DXGI on Windows, XCB on Linux), encodes it with x264 and sends it with libdatachannel.
+- `server/` is a small FastAPI server. It helps the computers find each other and carries the chat. The video doesn't go through it.
+- `static/` is the web page, in plain JavaScript.
 
-**Three-tier Design:**
-1. **C++ Streamer** (`streamer/`): Native performance — screen capture, video encoding, WebRTC media
-2. **Python Signaling** (`server/`): WebSocket coordination — peer registration, message routing, state management
-3. **Web Frontend** (`static/`): Modern UI — video playback, role management, chat, statistics
+Every frame is encoded once and the same data goes to everyone, so more students means more network traffic but not more encoding.
 
-## Start
-Open browser: http://TEACHER_IP:8080
+## What it does
 
-Windows:
-```
-Download prebuilt: unistream.exe + server.exe
-Run UniStream_Portable/UniStream.vbs
+- Up to 4K and 120 FPS. The teacher can change both while streaming
+- Share the whole screen, or just one window from the browser
+- Shows the teacher's mouse
+- Chat and a list of who is connected
+- If someone refreshes or joins late, the video comes back by itself
+- `F` for fullscreen, `C` for chat
+
+![The teacher's page](docs/images/teacher.png)
+
+## Speed
+
+The delay is about 90 ms at 1080p. I measured it with the streamer, server and browser all on one 2-core Linux machine, so a real network adds a bit more.
+
+Encoding one 1080p frame takes about 11 ms. 60 FPS allows 16.7 ms.
+
+## Running it
+
+**Windows:** download the repo and double-click `UniStream_Portable/UniStream.vbs`. The teacher's page opens, and the address for students is at the top.
+
+**Linux:** you need CMake, a C++17 compiler, x264, the XCB/X11 dev packages and [libdatachannel](https://github.com/paullouisageneau/libdatachannel) (I used 0.25).
+
+```bash
+pip install -r requirements.txt
+cmake -S streamer -B streamer/build -DCMAKE_BUILD_TYPE=Release
+cmake --build streamer/build
+
+python -m server                  # terminal 1
+./streamer/build/unistream        # terminal 2
 ```
 
-## File Structure
+The teacher opens `http://localhost:8080/?role=teacher`.
 
-streamer/ - C++ native code
-  src/main.cpp - Entry point, capture loop
-  src/screen_capture.cpp/h - XCB (Linux), DXGI (Windows)
-  src/encoder.cpp/h - H.264 encoding
-  src/streamer.cpp/h - WebRTC peer management
-  src/input_controller.cpp/h - Remote input (Linux only)
-  CMakeLists.txt - Build config
+## Problems
 
-server/ - Python FastAPI
-  api.py - FastAPI app, HTTP routes
-  ws.py - WebSocket endpoint
-  routing.py - Message dispatch
-  state.py - In-memory peer state
-  config.py - Configuration
-  security.py - Client ID validation
-
-static/ - Browser UI
-  index.html - Single page app
-  js/ - app.js, signaling.js, webrtc.js, etc
-  css/style.css - Styling
-
-UniStream_Portable/ - Prebuilt distribution
-## How to Run (Portable)
-
-Windows users: double-click UniStream_Portable/UniStream.vbs
-(for runing you only need this UniStream_Portable)
-This runs UniStream.ps1 which:
-1. Check that server.exe and unistream.exe exist
-2. Start server.exe on port 8080
-3. Start unistream.exe
-Browser opens to http://localhost:8080/?role=teacher&share=false
+- There is no login. Anyone on the network can open the teacher's page, so don't use it on public Wi-Fi.
+- No sound yet, only video.
+- Students can't share their own screen. Browsers only allow that over HTTPS.

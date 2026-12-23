@@ -13,6 +13,7 @@ struct H264Encoder::Impl {
     int width  = 0;
     int height = 0;
     int64_t frame_num = 0;
+    bool force_key = false;
 
     // Temp buffer for color conversion (BGRA → I420)
     std::vector<uint8_t> yuv_buf;
@@ -87,6 +88,8 @@ bool H264Encoder::reinit(int width, int height, int fps, int bitrate_kbps) {
     printf("[encoder] x264 (re)initialized: %dx%d @ %d fps\n", width, height, fps);
     return true;
 }
+
+void H264Encoder::forceKeyframe() { impl_->force_key = true; }
 
 // Fast Bilinear Scaling BGRA → I420
 static void bgra_to_i420_scaled(const uint8_t* bgra, int stride,
@@ -173,6 +176,8 @@ const std::vector<H264Encoder::NalUnit>& H264Encoder::encodeView(const uint8_t* 
                         impl_->width, impl_->height);
 
     impl_->pic_in.i_pts = impl_->frame_num++;
+    impl_->pic_in.i_type = impl_->force_key ? X264_TYPE_IDR : X264_TYPE_AUTO;
+    impl_->force_key = false;
 
     // Encode
     x264_nal_t* nals = nullptr;

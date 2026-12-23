@@ -24,8 +24,9 @@ const UniState = {
     participants: new Map(),
     videoWidth: 0,
     videoHeight: 0,
-    targetFps: '60',
-    targetRes: '1080p',
+    targetFps: 'native',
+    targetRes: 'native',
+    unread: 0,
     isPresenting: false,
     clientId: getOrCreateClientId(),
 };

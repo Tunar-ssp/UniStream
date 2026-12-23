@@ -5,6 +5,7 @@
 #include <rtc/rtp.hpp>
 #include "json_util.h"
 
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <chrono>
@@ -36,6 +37,7 @@ struct Streamer::Impl {
     std::string                           signaling_url;
     std::unique_ptr<InputController>      input;
     bool                                  control_granted = false;
+    std::atomic<bool>                     keyframe_wanted{false};
 
     uint32_t                              clock_rate = 90000;
     uint32_t                              start_ssrc = 42;
@@ -146,6 +148,9 @@ void Streamer::Impl::createOffer(const std::string& viewer_id) {
     rtc::Configuration config;
     config.iceServers.emplace_back("stun:stun.l.google.com:19302");
     config.iceServers.emplace_back("stun:stun1.l.google.com:19302");
+    // Creating a data channel would otherwise start negotiation before
+    // onLocalDescription is registered, and the offer could be lost.
+    config.disableAutoNegotiation = true;
 
     auto peer = std::make_shared<ViewerPeer>();
     peer->id   = viewer_id;
@@ -168,18 +173,25 @@ void Streamer::Impl::createOffer(const std::string& viewer_id) {
     );
 
     auto packetizer = std::make_shared<rtc::H264RtpPacketizer>(
-        rtc::H264RtpPacketizer::Separator::LongStartSequence,
+        // x264 emits both 3- and 4-byte start codes within one frame.
+        rtc::H264RtpPacketizer::Separator::StartSequence,
         rtp_config
     );
+
+    // Browsers ask for a keyframe (PLI) or a resend (NACK) when packets get lost.
+    packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(rtp_config));
+    packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
+    packetizer->addToChain(std::make_shared<rtc::PliHandler>([this]() { keyframe_wanted = true; }));
 
     track->setMediaHandler(packetizer);
 
     peer->video_track = track;
     peer->rtp_config  = rtp_config;
 
-    track->onOpen([peer]() {
+    track->onOpen([this, peer]() {
         printf("[streamer] Track open for %s\n", peer->id.c_str());
         peer->ready = true;
+        keyframe_wanted = true;
     });
 
     track->onClosed([peer]() {
@@ -343,6 +355,10 @@ void Streamer::onShutdown(std::function<void()> cb) {
     impl_->shutdown_cb = cb;
 }
 
+
+bool Streamer::takeKeyframeRequest() {
+    return impl_->keyframe_wanted.exchange(false);
+}
 
 int Streamer::viewerCount() const {
     std::lock_guard<std::mutex> lk(impl_->mtx);

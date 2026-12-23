@@ -5,7 +5,24 @@
  * Sending, receiving, and rendering chat messages.
  */
 
+function chatIsVisible() {
+    return !UI.sidebar.classList.contains('hidden')
+        && document.getElementById('chatPanel').classList.contains('active');
+}
+
+function clearUnreadIfVisible() {
+    if (!chatIsVisible()) return;
+    UniState.unread = 0;
+    UI.unread.hidden = true;
+}
+
 function addChatMsg(sender, text, self) {
+    UI.chatEmpty.hidden = true;
+    if (!self && !chatIsVisible()) {
+        UniState.unread += 1;
+        UI.unread.textContent = UniState.unread > 9 ? '9+' : UniState.unread;
+        UI.unread.hidden = false;
+    }
     const m = document.createElement('div');
     m.className = `msg ${self ? 'self' : ''}`;
     m.innerHTML = `<div class="msg-sender">${escapeHtml(String(sender))}</div><div class="msg-bubble">${escapeHtml(String(text))}</div>`;
@@ -43,6 +60,7 @@ function initChat(signaling) {
     }
 }
 
+window.clearUnreadIfVisible = clearUnreadIfVisible;
 window.addChatMsg = addChatMsg;
 window.addChatNotice = addChatNotice;
 window.initChat = initChat;

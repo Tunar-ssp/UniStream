@@ -19,6 +19,9 @@ public:
     /// Re-initialize the encoder for new dimensions
     bool reinit(int width, int height, int fps = 30, int bitrate_kbps = 4000);
 
+    /// Make the next encoded frame a keyframe, so a new viewer sees a picture at once.
+    void forceKeyframe();
+
     /// Encode one BGRA frame. Returns encoded NAL unit data.
     /// @param source_width  The width of the input bgra buffer
     /// @param source_height The height of the input bgra buffer

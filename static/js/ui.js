@@ -12,8 +12,6 @@ const UI = {
     loader: document.getElementById('loadingOverlay'),
     cursor: document.getElementById('remoteCursor'),
     rcOverlay: document.getElementById('rcOverlay'),
-    statRole: document.getElementById('statRole'),
-    statPresenter: document.getElementById('statPresenter'),
     statRes: document.getElementById('statRes'),
     statFps: document.getElementById('statFps'),
     statBw: document.getElementById('statBw'),
@@ -32,8 +30,10 @@ const UI = {
     resSelector: document.getElementById('resSelector'),
     fpsSelectorWrap: document.getElementById('fpsSelectorWrap'),
     fpsSelector: document.getElementById('fpsSelector'),
-    pillRes: document.getElementById('pillRes'),
-    pillFps: document.getElementById('pillFps'),
+    resSelectorWrap: document.getElementById('resSelectorWrap'),
+    unread: document.getElementById('unread'),
+    chatEmpty: document.getElementById('chatEmpty'),
+    videoWrapper: document.getElementById('videoWrapper'),
     logOverlay: document.getElementById('logOverlay'),
     toastContainer: document.getElementById('toastContainer'),
     app: document.getElementById('app'),
@@ -60,38 +60,62 @@ function log(msg, level = "info") {
 
 // ── Status ──────────────────────────────────────────────────────
 function setStatus(clz, text) {
+    UI.app.classList.toggle('waiting', clz !== 'connected');
     if (UI.statusDot) UI.statusDot.className = "status-dot " + clz;
     if (UI.statusText) UI.statusText.textContent = text;
 }
 
-// ── Pill selectors ──────────────────────────────────────────────
-function updateResPill() {
-    if (!UI.pillRes || !UI.resSelector) return;
-    const v = UI.resSelector.value;
-    UI.pillRes.textContent = v === 'native' ? 'Native' : v;
+// ── Empty stage ─────────────────────────────────────────────────
+function showWaiting() {
+    if (UI.video) UI.video.srcObject = null;
+    UI.cursor.classList.remove('visible');
+    UI.loader.classList.remove('hidden');
+    for (const el of [UI.statRes, UI.statFps, UI.statBw]) el.textContent = '--';
+    UI.app.classList.add('waiting');
+
+    const title = document.getElementById('waitTitle');
+    const hint = document.getElementById('waitHint');
+    const url = document.getElementById('waitUrl');
+    const hasStreamer = UniState.participants.has('teacher');
+    if (UniConfig.IS_TEACHER) {
+        title.textContent = hasStreamer ? 'Starting your screen' : 'The streamer is not running';
+        hint.textContent = hasStreamer
+            ? 'Students will see it in a moment.'
+            : 'Start UniStream on this computer, or share a window from the browser.';
+        url.hidden = true;
+    } else {
+        title.textContent = 'Waiting for the teacher';
+        hint.textContent = 'The lesson will appear here by itself.';
+    }
+    setStatus('connecting', 'Waiting');
 }
 
-function updateFpsPill() {
-    if (!UI.pillFps || !UI.fpsSelector) return;
-    const v = UI.fpsSelector.value;
-    UI.pillFps.textContent = v === 'native' ? 'Native FPS' : `${v} FPS`;
+// ── Address for students (teacher only) ─────────────────────────
+async function showJoinLink() {
+    if (!UniConfig.IS_TEACHER) return;
+    try {
+        const { student_url: url } = await (await fetch('/info')).json();
+        const link = document.getElementById('joinLink');
+        const copy = document.getElementById('joinCopy');
+        document.getElementById('joinUrl').textContent = url.replace('http://', '');
+        link.hidden = false;
+        link.onclick = async () => {
+            try {
+                await navigator.clipboard.writeText(url);
+                copy.textContent = 'Copied';
+            } catch (e) {
+                copy.textContent = 'Press Ctrl+C';
+                getSelection().selectAllChildren(document.getElementById('joinUrl'));
+            }
+            setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+        };
+    } catch (e) { /* the page still works without it */ }
 }
 
 // ── Presenting UI toggle ────────────────────────────────────────
 function setPresentingUi(on) {
     UniState.isPresenting = on;
-    if (!UI.btnShareScreen) return;
-    UI.btnShareScreen.classList.toggle('active', !on);
-    UI.btnShareScreen.style.background = on ? 'rgba(239, 68, 68, 0.15)' : '';
-    UI.btnShareScreen.style.borderColor = on ? 'rgba(239, 68, 68, 0.35)' : '';
-    const icon = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
-            <line x1="8" y1="21" x2="16" y2="21"></line>
-            <line x1="12" y1="17" x2="12" y2="21"></line>
-        </svg>
-    `;
-    UI.btnShareScreen.innerHTML = `${icon}${on ? 'Stop Presentation' : 'Share Screen'}`;
+    if (UI.btnShareScreen) UI.btnShareScreen.textContent = on ? 'Stop sharing window' : 'Share a window';
 }
 
 // ── Tap-to-play ─────────────────────────────────────────────────
@@ -118,12 +142,7 @@ function showToast(message, type = "info") {
     toast.className = `toast toast-${type}`;
     toast.textContent = message;
     UI.toastContainer.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('show'));
-    setTimeout(() => {
-        toast.classList.remove('show');
-        toast.classList.add('fade-out');
-        setTimeout(() => toast.remove(), 400);
-    }, 3000);
+    setTimeout(() => toast.remove(), 3000);
 }
 
 // ── Cursor ──────────────────────────────────────────────────────
@@ -145,8 +164,8 @@ window.UI = UI;
 window.escapeHtml = escapeHtml;
 window.log = log;
 window.setStatus = setStatus;
-window.updateResPill = updateResPill;
-window.updateFpsPill = updateFpsPill;
+window.showWaiting = showWaiting;
+window.showJoinLink = showJoinLink;
 window.setPresentingUi = setPresentingUi;
 window.showTapToPlay = showTapToPlay;
 window.showToast = showToast;

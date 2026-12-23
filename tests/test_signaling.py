@@ -107,8 +107,7 @@ def test_set_resolution_forward_to_streamer(client):
         with client.websocket_connect("/ws") as streamer_ws:
             _ = _hello_streamer(streamer_ws)
             teacher_ui.send_text(json.dumps({"type": "set_resolution", "target": "teacher", "res": "720p"}))
-            msg = json.loads(streamer_ws.receive_text())
-            assert msg["type"] == "set_resolution"
+            msg = _next(streamer_ws, "set_resolution")
             assert msg["res"] == "720p"
 
 
@@ -133,8 +132,9 @@ def test_grant_share_only_teacher_can_send(client):
 
             student.send_text(json.dumps({"type": "grant_share", "target": mt["peer_id"], "mode": "show_all"}))
             teacher_ui.send_text(json.dumps({"type": "grant_share", "target": ms["peer_id"], "mode": "show_all"}))
-            msg = json.loads(student.receive_text())
-            assert msg["type"] == "grant_share"
+            assert _next(student, "grant_share")["mode"] == "show_all"
+            # The student's own attempt was dropped, so this is the first thing the teacher sees.
+            assert json.loads(teacher_ui.receive_text()) == {"type": "presenter_changed", "presenter": ms["peer_id"]}
 
 
 def test_invalid_hello_type_closes(client):
@@ -259,3 +259,63 @@ def test_teacher_ui_ids_are_unique(client):
         with client.websocket_connect("/ws") as t2:
             m2 = _hello(t2, "teacher")
             assert m1["peer_id"] != m2["peer_id"]
+
+
+def _next(ws, msg_type):
+    """Read messages until one of the given type arrives."""
+    while True:
+        msg = json.loads(ws.receive_text())
+        if msg["type"] == msg_type:
+            return msg
+
+
+def test_viewer_who_came_early_gets_stream_when_streamer_starts(client):
+    with client.websocket_connect("/ws") as student:
+        ms = _hello(student)
+        with client.websocket_connect("/ws") as streamer:
+            _ = _hello_streamer(streamer)
+            assert _next(streamer, "viewer-joined")["viewerId"] == ms["peer_id"]
+            assert _next(student, "presenter_changed")["presenter"] == "teacher"
+
+
+def test_stream_returns_after_teacher_stops_presenting(client):
+    with client.websocket_connect("/ws") as streamer:
+        _ = _hello_streamer(streamer)
+        with client.websocket_connect("/ws") as teacher_ui:
+            mt = _hello(teacher_ui, "teacher")
+            _ = _next(streamer, "viewer-joined")
+            teacher_ui.send_text(json.dumps({"type": "make_presenter", "peer_id": mt["peer_id"]}))
+            assert _next(teacher_ui, "presenter_changed")["presenter"] == mt["peer_id"]
+            teacher_ui.send_text(json.dumps({"type": "stop_presenting"}))
+            assert _next(teacher_ui, "presenter_changed")["presenter"] == "teacher"
+            assert _next(streamer, "viewer-joined")["viewerId"] == mt["peer_id"]
+
+
+def test_refreshed_page_gets_stream_again(client):
+    hello = json.dumps({"type": "viewer", "role": "student", "client_id": "cid-3"})
+    with client.websocket_connect("/ws") as streamer:
+        _ = _hello_streamer(streamer)
+        with client.websocket_connect("/ws") as old:
+            old.send_text(hello)
+            pid = json.loads(old.receive_text())["peer_id"]
+            assert _next(streamer, "viewer-joined")["viewerId"] == pid
+            with client.websocket_connect("/ws") as new:
+                new.send_text(hello)
+                assert _next(streamer, "viewer-joined")["viewerId"] == pid
+
+
+def test_students_cannot_change_quality(client):
+    with client.websocket_connect("/ws") as streamer:
+        _ = _hello_streamer(streamer)
+        with client.websocket_connect("/ws") as teacher_ui, client.websocket_connect("/ws") as student:
+            _ = _hello(teacher_ui, "teacher")
+            _ = _hello(student)
+            student.send_text(json.dumps({"type": "set_resolution", "target": "teacher", "res": "480p"}))
+            student.send_text(json.dumps({"type": "chat_broadcast", "text": "done"}))
+            assert _next(teacher_ui, "chat")["text"] == "done"
+            teacher_ui.send_text(json.dumps({"type": "set_resolution", "target": "teacher", "res": "720p"}))
+            assert _next(streamer, "set_resolution")["res"] == "720p"
+
+
+def test_info_gives_student_address(client):
+    assert client.get("/info").json()["student_url"].startswith("http://")

@@ -54,12 +54,6 @@ function startStatsPoller(getRtc) {
                         const bw = ((bytes - lastBytes) * 8) / 2000; // kbps
                         const mbps = (bw / 1000).toFixed(2);
                         UI.statBw.textContent = mbps + " Mbps";
-
-                        // Colour-code bandwidth
-                        const mbpsNum = parseFloat(mbps);
-                        if (mbpsNum > 3) UI.statBw.className = 'stat-val stat-good';
-                        else if (mbpsNum > 1) UI.statBw.className = 'stat-val stat-mid';
-                        else UI.statBw.className = 'stat-val stat-low';
                     }
                     lastBytes = bytes;
                 }

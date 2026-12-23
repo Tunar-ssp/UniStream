@@ -16,9 +16,9 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
 
     // ── Stop Service (teacher only) ─────────────────────────────
     if (UniConfig.IS_TEACHER && UI.btnStopService) {
-        UI.btnStopService.style.display = '';
+        UI.btnStopService.hidden = false;
         UI.btnStopService.onclick = async () => {
-            if (!confirm('Stop UniStream server and streamer?')) return;
+            if (!confirm('End the lesson for everyone? This stops UniStream on this computer.')) return;
             try {
                 fetch('/shutdown_all', { method: 'POST' }).catch(() => { });
                 log('Stopping server...', 'info');
@@ -32,8 +32,7 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
     // ── Fullscreen ──────────────────────────────────────────────
     if (UI.btnFullscreen) {
         UI.btnFullscreen.onclick = () => {
-            const wrapper = document.querySelector('.video-wrapper');
-            if (!wrapper) return;
+            const wrapper = UI.videoWrapper;
             if (!document.fullscreenElement) {
                 const req = wrapper.requestFullscreen || wrapper.webkitRequestFullscreen;
                 if (req) req.call(wrapper).catch(() => { });
@@ -54,6 +53,7 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
         UI.btnSidebar.onclick = () => {
             UI.sidebar.classList.toggle('hidden');
             UI.btnSidebar.classList.toggle('active', !UI.sidebar.classList.contains('hidden'));
+            clearUnreadIfVisible();
         };
     }
 
@@ -75,6 +75,24 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
         t.classList.add('active');
         const target = document.getElementById(t.dataset.target);
         if (target) target.classList.add('active');
+        clearUnreadIfVisible();
+    });
+
+    // ── Keyboard: F for fullscreen, C for the side panel ────────
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input, select')) return;
+        const key = e.key.toLowerCase();
+        if (key === 'f') UI.btnFullscreen.click();
+        if (key === 'c') UI.btnSidebar.click();
+    });
+    UI.video.addEventListener('dblclick', () => UI.btnFullscreen.click());
+
+    // Hide this computer's own pointer in fullscreen once it stops moving.
+    let idleTimer = null;
+    UI.videoWrapper.addEventListener('mousemove', () => {
+        UI.videoWrapper.classList.remove('idle');
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => UI.videoWrapper.classList.add('idle'), 2000);
     });
 
     // ── Resolution selector ─────────────────────────────────────
@@ -82,7 +100,6 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
         UI.resSelector.onchange = () => {
             const res = UI.resSelector.value;
             UniState.targetRes = res;
-            updateResPill();
             log(`Resolution → ${res}`);
             const rtc = getRtc();
             if (rtc && UniState.isPresenting && typeof rtc.updateLocalCapture === 'function') {
@@ -99,7 +116,6 @@ function initControls(signaling, getRtc, startSharing, stopPresentation) {
         UI.fpsSelector.onchange = () => {
             if (!UniConfig.IS_TEACHER) return;
             UniState.targetFps = UI.fpsSelector.value;
-            updateFpsPill();
             const rtc = getRtc();
             if (rtc && UniState.isPresenting && typeof rtc.updateLocalCapture === 'function') {
                 rtc.updateLocalCapture(UniState.targetFps, UniState.targetRes).then(ok => {

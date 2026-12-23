@@ -68,7 +68,8 @@ function Start-UniStreamServices {
         $env:UNISTREAM_ENABLE_SHUTDOWN = "1"
         $serverProcess = Start-Process -FilePath $serverExe -ArgumentList "--host", "0.0.0.0", "--port", "$port" -WindowStyle Hidden -PassThru -ErrorAction Stop
         Write-Log "OK: Server started (PID: $($serverProcess.Id))"
-        Start-Sleep -Milliseconds 500
+        # The streamer gives up if the server is not listening yet.
+        Wait-ServiceReady | Out-Null
     } catch {
         Write-Log "ERROR: Failed to start server: $($_.Exception.Message)" "ERROR"
         return $false

@@ -11,6 +11,7 @@
 
 #include <wrl/client.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -23,6 +24,8 @@ struct ScreenCapture::Impl {
     ComPtr<IDXGIOutputDuplication> duplication;
     ComPtr<ID3D11Texture2D> staging;
     std::vector<uint8_t> buffer;
+    bool have_frame = false;
+    std::chrono::steady_clock::time_point last_restart{};
 };
 
 ScreenCapture::ScreenCapture() : impl_(std::make_unique<Impl>()) {}
@@ -112,21 +115,37 @@ bool ScreenCapture::init() {
     if (!hr_ok(hr, "CreateTexture2D(staging) failed")) return false;
 
     impl_->buffer.resize((size_t)stride_ * (size_t)height_);
+    impl_->have_frame = false;
     return true;
 }
 
 const uint8_t* ScreenCapture::grab() {
-    if (!impl_->duplication) return nullptr;
+    // Windows only delivers a frame when something on the screen changes. Repeat
+    // the last one, or a student who joins during a still slide sees nothing.
+    const auto last_frame = [this]() -> const uint8_t* {
+        return impl_->have_frame ? impl_->buffer.data() : nullptr;
+    };
+
+    if (!impl_->duplication) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - impl_->last_restart > std::chrono::milliseconds(500)) {
+            impl_->last_restart = now;
+            if (init()) printf("[capture] Restarted\n");
+        }
+        if (!impl_->duplication) return last_frame();
+    }
 
     DXGI_OUTDUPL_FRAME_INFO info{};
     ComPtr<IDXGIResource> res;
 
     HRESULT hr = impl_->duplication->AcquireNextFrame(5, &info, &res);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
-        return nullptr;
+        return last_frame();
     }
     if (!hr_ok(hr, "AcquireNextFrame failed")) {
-        return nullptr;
+        // Happens on the lock screen, UAC prompts and display changes.
+        impl_->duplication.Reset();
+        return last_frame();
     }
 
     ComPtr<ID3D11Texture2D> frame;
@@ -159,6 +178,7 @@ const uint8_t* ScreenCapture::grab() {
 
     impl_->ctx->Unmap(impl_->staging.Get(), 0);
     impl_->duplication->ReleaseFrame();
+    impl_->have_frame = true;
 
     return impl_->buffer.data();
 }

@@ -29,11 +29,9 @@ if (-not (Test-Path $streamerDir)) {
 $streamerExe = Join-Path $streamerDir "unistream.exe"
 if (Test-Path $streamerExe) {
     Copy-Item -Force $streamerExe (Join-Path $bin "unistream.exe")
-    $dlls = @("datachannel.dll", "juice.dll", "libcrypto-3-x64.dll", "libssl-3-x64.dll", "libx264-164.dll", "srtp2.dll")
-    foreach ($d in $dlls) {
-        $p = Join-Path $streamerDir $d
-        if (Test-Path $p) { Copy-Item -Force $p (Join-Path $bin $d) }
-    }
+    # Library versions change their file names, so replace all DLLs together.
+    Remove-Item -Force (Join-Path $bin "*.dll") -ErrorAction SilentlyContinue
+    Copy-Item -Force (Join-Path $streamerDir "*.dll") $bin
 } else {
     Write-Host "[scripts] WARNING: unistream.exe not found. Binary-only package skip." -ForegroundColor Yellow
 }

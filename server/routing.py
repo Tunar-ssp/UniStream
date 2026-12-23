@@ -22,13 +22,50 @@ async def _broadcast(msg_dict: dict, exclude: str | None = None) -> None:
                 pass
 
 
+async def request_offer(viewer_id: str) -> None:
+    """Ask whoever is presenting to (re)start their video for one viewer."""
+    presenter = state.current_presenter
+    ws = state.peers.get(presenter) if presenter else None
+    if ws is None or viewer_id in (presenter, "teacher"):
+        return
+    try:
+        await ws.send_text(json.dumps({
+            "type": "viewer-joined",
+            "viewerId": viewer_id,
+        }))
+    except Exception:
+        logger.info("Failed to request stream for %s", viewer_id)
+
+
+async def set_presenter(new_presenter: str | None) -> None:
+    """Switch presenter, tell everyone, and restart the native stream if needed.
+
+    Clients drop their current video when the presenter changes, so going back
+    to the native streamer needs a fresh offer for every viewer.
+    """
+    async with state.lock:
+        state.current_presenter = new_presenter
+    logger.info("Presenter changed to: %s", new_presenter)
+    await _broadcast({"type": "presenter_changed", "presenter": new_presenter})
+    if new_presenter == "teacher":
+        for pid in list(state.peers):
+            await request_offer(pid)
+
+
+# Only these go straight from one peer to another. Everything else has to pass
+# through a handler, which checks who is allowed to send it.
+_DIRECT_TYPES = {"offer", "answer", "ice"}
+
+
 async def route_message(msg: dict[str, Any], peer_id: str) -> None:
     """Dispatch a single parsed message from *peer_id*."""
     msg_type = msg.get("type")
     target = msg.get("target")
 
     # ── 1-to-1 WebRTC signaling (offer / answer / ice) ───────────
-    if isinstance(target, str) and target in state.peers:
+    if msg_type in _DIRECT_TYPES:
+        if not isinstance(target, str) or target not in state.peers:
+            return
         out = dict(msg)
         out["source"] = peer_id
         try:
@@ -52,10 +89,14 @@ async def _handle_make_presenter(msg: dict, peer_id: str) -> None:
         return
     if new_pres not in state.peers and new_pres != "teacher":
         return
-    async with state.lock:
-        state.current_presenter = new_pres
-    logger.info("Presenter changed to: %s", new_pres)
-    await _broadcast({"type": "presenter_changed", "presenter": new_pres})
+    await set_presenter(new_pres)
+
+
+# ── Handler: stop_presenting ─────────────────────────────────────────
+async def _handle_stop_presenting(msg: dict, peer_id: str) -> None:
+    if state.current_presenter != peer_id:
+        return
+    await set_presenter("teacher" if "teacher" in state.peers else None)
 
 
 # ── Handler: request_share ───────────────────────────────────────────
@@ -85,10 +126,7 @@ async def _handle_share_decision(msg: dict, peer_id: str) -> None:
         return
 
     if msg_type == "grant_share" and mode == "show_all":
-        async with state.lock:
-            state.current_presenter = target
-        logger.info("Presenter changed to: %s", target)
-        await _broadcast({"type": "presenter_changed", "presenter": target})
+        await set_presenter(target)
 
     await state.peers[target].send_text(json.dumps({
         "type": msg_type,
@@ -118,6 +156,8 @@ async def _handle_chat_broadcast(msg: dict, peer_id: str) -> None:
 
 # ── Handler: set_resolution ──────────────────────────────────────────
 async def _handle_set_resolution(msg: dict, peer_id: str) -> None:
+    if state.peer_roles.get(peer_id) != "teacher":
+        return
     target = msg.get("target")
     if isinstance(target, str) and target in state.peers:
         logger.info("Setting resolution for %s to %s", target, msg.get("res"))
@@ -129,6 +169,8 @@ async def _handle_set_resolution(msg: dict, peer_id: str) -> None:
 
 # ── Handler: set_fps ─────────────────────────────────────────────────
 async def _handle_set_fps(msg: dict, peer_id: str) -> None:
+    if state.peer_roles.get(peer_id) != "teacher":
+        return
     target = msg.get("target")
     if not isinstance(target, str) or target not in state.peers:
         return
@@ -150,6 +192,7 @@ async def _handle_set_fps(msg: dict, peer_id: str) -> None:
 # ── Dispatch table ───────────────────────────────────────────────────
 _HANDLERS = {
     "make_presenter": _handle_make_presenter,
+    "stop_presenting": _handle_stop_presenting,
     "request_share": _handle_request_share,
     "grant_share": _handle_share_decision,
     "deny_share": _handle_share_decision,

@@ -1,0 +1,57 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+    paths: ["UniStream_Portable/**", "server/**", "static/**", "streamer/**", "scripts/**", "server.py", "requirements.txt", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache C++ libraries
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-${{ hashFiles('streamer/vcpkg.json') }}
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          ./scripts/build_all.ps1
+          ./scripts/pack_portable.ps1
+          Get-ChildItem UniStream_Portable/bin
+
+      - name: Server tests
+        run: python -m pytest -q --timeout 30 tests
+
+      - name: Run it and watch the stream in Chrome
+        shell: pwsh
+        run: |
+          pip install -q playwright
+          # Same script that UniStream.vbs starts on a double-click.
+          powershell -NoProfile -ExecutionPolicy Bypass -File UniStream_Portable/bin/UniStream.ps1
+          python tests/browser_check.py
+          $code = $LASTEXITCODE
+          Stop-Process -Name unistream, server -ErrorAction SilentlyContinue
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UniStream-Windows
+          path: |
+            UniStream_Portable
+            browser_check.png

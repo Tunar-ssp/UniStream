@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 
 from . import state, config
-from .routing import route_message, _broadcast
+from .routing import _broadcast, request_offer, route_message, set_presenter
 from .security import is_valid_client_id
 
 logger = logging.getLogger("unistream")
@@ -116,12 +116,13 @@ async def ws_endpoint(websocket: WebSocket) -> None:
             "role": state.peer_roles[peer_id],
         }, exclude=peer_id)
 
-    # Legacy compatibility: notify the C++ streamer
-    if not reconnected and role == "viewer" and "teacher" in state.peers:
-        await state.peers["teacher"].send_text(json.dumps({
-            "type": "viewer-joined",
-            "viewerId": peer_id,
-        }))
+    if role == "streamer":
+        # Viewers may have opened the page before the streamer was running.
+        if state.current_presenter == "teacher":
+            await set_presenter("teacher")
+    else:
+        # Also on reconnect: a refreshed page has lost its video connection.
+        await request_offer(peer_id)
 
     # ── Main message loop ────────────────────────────────────────
     try:
@@ -149,6 +150,7 @@ async def ws_endpoint(websocket: WebSocket) -> None:
 
     except WebSocketDisconnect:
         removed = False
+        was_presenter = False
         async with state.lock:
             if state.peers.get(peer_id) is websocket:
                 state.peers.pop(peer_id, None)
@@ -158,6 +160,7 @@ async def ws_endpoint(websocket: WebSocket) -> None:
                     state.client_id_to_peer_id.pop(cid, None)
                 removed = True
                 if state.current_presenter == peer_id:
+                    was_presenter = True
                     state.current_presenter = (
                         "teacher" if "teacher" in state.peers else None
                     )
@@ -178,3 +181,5 @@ async def ws_endpoint(websocket: WebSocket) -> None:
                     "type": "viewer-left",
                     "viewerId": peer_id,
                 }))
+            if was_presenter:
+                await set_presenter(state.current_presenter)

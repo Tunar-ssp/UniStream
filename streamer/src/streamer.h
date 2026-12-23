@@ -40,6 +40,9 @@ public:
     /// Callback for when server requests streamer shutdown
     void onShutdown(std::function<void()> cb);
 
+    /// True once after a viewer connects or reports lost video.
+    bool takeKeyframeRequest();
+
     /// Number of connected viewers
     int viewerCount() const;
 

@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, state
-from .security import SecurityHeadersMiddleware, check_shutdown_auth
+from .security import SecurityHeadersMiddleware, check_shutdown_auth, lan_ip
 from .ws import ws_endpoint
 
 logging.basicConfig(
@@ -33,8 +33,14 @@ app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 # ── Routes ───────────────────────────────────────────────────────────
 @app.get("/")
 async def index():
-    html = (config.STATIC_DIR / "index.html").read_text()
+    html = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
     return HTMLResponse(html)
+
+
+@app.get("/info")
+async def info(req: Request):
+    """Address students should open. Used by the teacher's page."""
+    return {"student_url": f"http://{lan_ip()}:{req.url.port or 80}"}
 
 
 @app.post("/shutdown")

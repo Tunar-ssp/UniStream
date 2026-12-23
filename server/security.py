@@ -42,6 +42,20 @@ def get_local_ips() -> set[str]:
     return ips
 
 
+def lan_ip() -> str:
+    """This computer's address on the local network. No packet is sent."""
+    for probe in ("192.168.0.1", "10.0.0.1", "172.16.0.1", "8.8.8.8"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((probe, 80))
+                ip = s.getsockname()[0]
+                if not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
+    return "127.0.0.1"
+
+
 def is_local_request(req: Request) -> bool:
     try:
         client_host = req.client.host if req.client else ""

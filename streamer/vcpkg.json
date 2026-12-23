@@ -6,7 +6,8 @@
     {
       "name": "libdatachannel",
       "features": [
-        "media"
+        "srtp",
+        "ws"
       ]
     },
     "x264"

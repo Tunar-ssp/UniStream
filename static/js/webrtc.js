@@ -132,12 +132,15 @@ class WebRTCManager {
                 legacyGetDM(constraints, resolve, reject);
             });
 
+            // Slides and code: keep text sharp, drop frames instead when the network is busy.
+            this.localStream.getVideoTracks()[0].contentHint = 'text';
+
             if (mode === 'show_all') {
                 this.signaling.send({ type: "make_presenter", peer_id: this.myId });
             }
 
             participants.forEach((data, id) => {
-                if (id === this.myId) return;
+                if (id === this.myId || id === 'teacher') return;
                 if (mode === 'show_teacher' && data.role !== 'teacher') return;
                 this.createSenderPC(id, this.localStream);
             });
@@ -215,6 +218,13 @@ class WebRTCManager {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         this.signaling.send({ type: "offer", target: targetId, data: offer.sdp });
+    }
+
+    closeSender(targetId) {
+        const pc = this.outboundPCs.get(targetId);
+        if (pc) pc.close();
+        this.outboundPCs.delete(targetId);
+        this.outboundIceQueues.delete(targetId);
     }
 
     stopAllSharing() {

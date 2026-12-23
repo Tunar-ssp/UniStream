@@ -12,7 +12,10 @@
 #include "encoder.h"
 #include "streamer.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 #include <csignal>
 #include <cstdio>
@@ -22,14 +25,14 @@
 
 static volatile bool g_running = true;
 static std::string g_target_res = "1080p";
-static bool g_res_changed = false;
-static bool g_use_pacing = true;
+static std::atomic<bool> g_res_changed{false};
+static std::mutex g_res_mutex;  // guards g_target_res
 
 void signal_handler(int) { g_running = false; }
 
 int main(int argc, char* argv[]) {
     std::string signaling_url = "ws://localhost:8080/ws";
-    int target_fps  = 60;
+    std::atomic<int> target_fps{60};
     int bitrate_kbps = 8000;
 
     // Parse args
@@ -54,7 +57,7 @@ int main(int argc, char* argv[]) {
     printf("║         UniStream Screen Sharer          ║\n");
     printf("╠══════════════════════════════════════════╣\n");
     printf("║  Signaling: %-28s║\n", signaling_url.c_str());
-    printf("║  FPS:       %-28d║\n", target_fps);
+    printf("║  FPS:       %-28d║\n", target_fps.load());
     printf("║  Bitrate:   %-25d kbps║\n", bitrate_kbps);
     printf("╚══════════════════════════════════════════╝\n");
 
@@ -83,29 +86,21 @@ int main(int argc, char* argv[]) {
     // ── 3. WebRTC streamer ───────────────────────────────────
     Streamer streamer;
     streamer.onResolutionChange([](const std::string& res) {
-        g_target_res = res;
+        {
+            std::lock_guard<std::mutex> lk(g_res_mutex);
+            g_target_res = res;
+        }
         g_res_changed = true;
     });
 
+    // Runs on the network thread, so only leave a note for the main loop.
+    // The encoder itself must not be touched while it may be encoding.
     streamer.onFpsChange([&](int fps) {
-        // fps == 0 means "native" (follow display refresh when known; otherwise no forced pacing)
-        if (fps <= 0) {
-            const int hz = capture.refreshRateHz();
-            if (hz > 0) {
-                target_fps = hz;
-                g_use_pacing = true;
-                printf("[main] FPS set to native (%d Hz)\n", target_fps);
-                encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
-            } else {
-                g_use_pacing = false;
-                printf("[main] FPS set to native (pacing disabled)\n");
-            }
-            return;
-        }
-
-        g_use_pacing = true;
-        target_fps = fps;
-        encoder.reinit(init_w, init_h, target_fps, bitrate_kbps);
+        // fps == 0 means "native": follow the display's refresh rate when known.
+        const int hz = capture.refreshRateHz() > 0 ? capture.refreshRateHz() : 60;
+        target_fps = fps > 0 ? fps : hz;
+        printf("[main] FPS set to %d\n", target_fps.load());
+        g_res_changed = true;
     });
 
     streamer.onShutdown([]() {
@@ -130,7 +125,7 @@ int main(int argc, char* argv[]) {
     // ── 4. Main capture/encode/stream loop ───────────────────
     printf("[main] Streaming started. Press Ctrl+C to stop.\n");
 
-    auto frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps));
+    auto frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps.load()));
     auto start_time = std::chrono::steady_clock::now();
     uint64_t frame_count = 0;
     auto fps_timer = start_time;
@@ -147,15 +142,20 @@ int main(int argc, char* argv[]) {
 
         if (g_res_changed) {
             g_res_changed = false;
+            std::string target_res;
+            {
+                std::lock_guard<std::mutex> lk(g_res_mutex);
+                target_res = g_target_res;
+            }
             int dw = capture.width(), dh = capture.height();
-            if (g_target_res == "4k") { dw = 3840; dh = 2160; }
-            else if (g_target_res == "2k") { dw = 2560; dh = 1440; }
-            else if (g_target_res == "1080p") { dw = 1920; dh = 1080; }
-            else if (g_target_res == "720p") { dw = 1280; dh = 720; }
-            else if (g_target_res == "480p") { dw = 854; dh = 480; }
+            if (target_res == "4k") { dw = 3840; dh = 2160; }
+            else if (target_res == "2k") { dw = 2560; dh = 1440; }
+            else if (target_res == "1080p") { dw = 1920; dh = 1080; }
+            else if (target_res == "720p") { dw = 1280; dh = 720; }
+            else if (target_res == "480p") { dw = 854; dh = 480; }
             else { dw = capture.width(); dh = capture.height(); } // Native
             
-            printf("[main] RE-INITIALIZING ENCODER: %dx%d (Target: %s)\n", dw, dh, g_target_res.c_str());
+            printf("[main] RE-INITIALIZING ENCODER: %dx%d (Target: %s)\n", dw, dh, target_res.c_str());
             
             // Adjust for aspect ratio if source is much wider than target
             // Actually, keep it simple for now as requested
@@ -163,9 +163,7 @@ int main(int argc, char* argv[]) {
             encoder.reinit(dw, dh, target_fps, bitrate_kbps);
         }
 
-        if (g_use_pacing) {
-            frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps));
-        }
+        frame_duration = std::chrono::microseconds(1000000 / std::max(1, target_fps.load()));
 
         auto frame_start = std::chrono::steady_clock::now();
 
@@ -175,6 +173,8 @@ int main(int argc, char* argv[]) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
+
+        if (streamer.takeKeyframeRequest()) encoder.forceKeyframe();
 
         // Encode (with scaling)
         const auto& nals = encoder.encodeView(frame, capture.stride(), capture.width(), capture.height());
@@ -218,13 +218,10 @@ int main(int argc, char* argv[]) {
             fps_timer = now;
         }
 
-        // Frame pacing (disabled when using native FPS)
-        if (g_use_pacing) {
-            auto frame_end = std::chrono::steady_clock::now();
-            auto frame_time = frame_end - frame_start;
-            if (frame_time < frame_duration) {
-                std::this_thread::sleep_for(frame_duration - frame_time);
-            }
+        // Frame pacing
+        auto frame_time = std::chrono::steady_clock::now() - frame_start;
+        if (frame_time < frame_duration) {
+            std::this_thread::sleep_for(frame_duration - frame_time);
         }
     }
 
