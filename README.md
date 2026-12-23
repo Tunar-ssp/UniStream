@@ -31,9 +31,11 @@ Every frame is encoded once and the same data goes to everyone, so more students
 
 ## Speed
 
-The delay is about 90 ms at 1080p. I measured it with the streamer, server and browser all on one 2-core Linux machine, so a real network adds a bit more.
+![Most frames reach the student in under 100 ms, and encoding a frame takes 5 to 11 ms](docs/images/speed.png)
 
-Encoding one 1080p frame takes about 11 ms. 60 FPS allows 16.7 ms.
+At 1080p the delay is usually about 76 ms. I measured it with the streamer, server and browser all on one 2-core Linux machine, so a real network adds a bit more.
+
+720p isn't faster to encode than 1080p here, because the picture has to be scaled down first.
 
 ## Running it
 
